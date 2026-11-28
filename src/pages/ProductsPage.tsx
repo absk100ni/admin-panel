@@ -169,10 +169,9 @@ export default function ProductsPage() {
       if (isNaN(compare) || compare <= 0) return 'MRP must be a positive number';
       if (compare < price) return 'MRP must be greater than or equal to selling price';
     }
-    if (form.stock) {
-      const stock = parseInt(form.stock);
-      if (isNaN(stock) || stock < 0) return 'Stock cannot be negative';
-    }
+    if (form.stock === '') return 'Stock is required. Use 0 when inventory is unavailable';
+    const stock = parseInt(form.stock);
+    if (isNaN(stock) || stock < 0) return 'Stock cannot be negative';
     if (!form.weight) return 'Shipping weight is required';
     const weight = parseInt(form.weight, 10);
     if (isNaN(weight) || weight <= 0) return 'Weight must be greater than 0 grams';
@@ -211,7 +210,7 @@ export default function ProductsPage() {
     category: form.category,
     price: rupeesToPaise(form.price),
     compare_at_price: form.compare_at_price ? rupeesToPaise(form.compare_at_price) : 0,
-    stock: form.stock === '' ? 100 : parseInt(form.stock, 10),
+    stock: parseInt(form.stock, 10),
     weight: parseInt(form.weight) || 0,
     length_cm: parseInt(form.length_cm, 10),
     width_cm: parseInt(form.width_cm, 10),
