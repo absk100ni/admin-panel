@@ -76,7 +76,7 @@ export default function ReturnsPage() {
         <div className="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-center gap-3">
           <AlertCircle className="w-5 h-5 text-blue-600 flex-shrink-0" />
           <p className="text-sm text-blue-800">
-            Return approved. Process refund from the{' '}
+            Return approved. Wait until the returned item is received and verified, then process any eligible refund from the{' '}
             <Link to={`/orders/${approvedBanner.orderId}`} className="font-medium underline hover:text-blue-900">
               order detail page
             </Link>.
@@ -135,8 +135,8 @@ export default function ReturnsPage() {
                     {r.type || 'return'}
                   </span>
                 </td>
-                <td className="table-cell text-xs text-gray-600 max-w-[200px] truncate">{r.items_summary || r.items?.map((i: any) => i.name).join(', ') || 'N/A'}</td>
-                <td className="table-cell text-xs text-gray-600 max-w-[150px] truncate">{r.reason || 'N/A'}</td>
+                <td className="table-cell text-xs text-gray-600 max-w-[200px] truncate">{r.items_summary || r.items?.map((i: any) => i.name || `${i.product_id}${i.variant_id ? ` (${i.variant_id})` : ''}`).join(', ') || 'N/A'}</td>
+                <td className="table-cell text-xs text-gray-600 max-w-[150px] truncate">{r.reason || r.items?.map((i: any) => i.reason).filter(Boolean).join('; ') || 'N/A'}</td>
                 <td className="table-cell text-xs text-gray-500">
                   {r.created_at ? formatDistanceToNow(new Date(r.created_at), { addSuffix: true }) : 'N/A'}
                 </td>

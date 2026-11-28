@@ -8,21 +8,27 @@ export default function RevenuePage() {
   const [stats, setStats] = useState<any>(null);
   const [revenueSummary, setRevenueSummary] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [period, setPeriod] = useState('30d');
 
   useEffect(() => {
     setLoading(true);
+    setError('');
     Promise.all([
-      getRevenueData(period).catch(() => ({ data: { daily: [] } })),
-      getDashboardStats().catch(() => ({ data: {} })),
+      getRevenueData(period),
+      getDashboardStats(),
     ]).then(([revRes, statsRes]) => {
       const revenue = revRes.data || {};
       const daily = revenue.daily_revenue || revenue.daily || revenue.data || [];
       setRevenueData(Array.isArray(daily) ? daily : []);
       setRevenueSummary(revenue);
       setStats(statsRes.data);
-      setLoading(false);
-    });
+    }).catch(() => {
+      setError('Revenue data could not be loaded. No financial totals are shown.');
+      setRevenueData([]);
+      setRevenueSummary(null);
+      setStats(null);
+    }).finally(() => setLoading(false));
   }, [period]);
 
   const totalRevenue = revenueSummary?.total_revenue ?? stats?.total_revenue ?? revenueData.reduce((sum, day) => sum + (day.revenue || 0), 0);
@@ -37,6 +43,10 @@ export default function RevenuePage() {
         <Loader2 className="w-8 h-8 animate-spin text-primary-500" />
       </div>
     );
+  }
+
+  if (error) {
+    return <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-800">{error}</div>;
   }
 
   return (
