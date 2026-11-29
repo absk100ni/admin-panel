@@ -28,6 +28,7 @@ export default function OrderDetailPage() {
   const [codRefundReference, setCODRefundReference] = useState('');
   const [invoiceLoading, setInvoiceLoading] = useState(false);
   const [returnRequest, setReturnRequest] = useState<any>(null);
+  const [refundEligibility, setRefundEligibility] = useState<any>(null);
   // P0-2c: Partial refund amount state
   const [refundAmount, setRefundAmount] = useState('');
 
@@ -53,12 +54,17 @@ export default function OrderDetailPage() {
       .catch(() => {});
   }, [id]);
 
-  // Compute max refundable (what was paid online)
-  const paidOnline = order?.payment_plan === 'partial' && order?.advance_amount > 0
-    ? order.advance_amount
-    : (order?.total || order?.price || 0);
-  const maxRefundable = Math.max(0, paidOnline - (order?.refund_amount || 0));
-  const codRefundable = Math.max(0, (order?.cod_amount || 0) - (order?.cod_refund_amount || 0));
+  useEffect(() => {
+    if (!id) return;
+    api.get(`/admin/orders/${id}/refund-eligibility`)
+      .then(response => setRefundEligibility(response.data))
+      .catch(() => setRefundEligibility(null));
+  }, [id, order?.updated_at]);
+
+  // Refund caps are backend-authoritative and include completed return value,
+  // prior online/COD refunds, cancellation state, and invoice requirements.
+  const maxRefundable = refundEligibility?.online_refundable || 0;
+  const codRefundable = refundEligibility?.cod_refundable || 0;
 
   // Pre-fill refund amount when opening dialog
   useEffect(() => {
@@ -173,7 +179,7 @@ export default function OrderDetailPage() {
 
   const canShip = order && order.status === 'confirmed' && !order.shipment_id && !order.shipmozo_order_id;
   const invoiceAvailable = order?.payment_status === 'paid' && !(order?.payment_plan === 'partial' && order?.cod_amount > 0 && !order?.cod_collected);
-  const canRefund = order && maxRefundable > 0 && (order.payment_status === 'paid' || order.payment_status === 'refund_pending');
+  const canRefund = order && refundEligibility?.eligible && !refundEligibility?.invoice_required && maxRefundable > 0 && (order.payment_status === 'paid' || order.payment_status === 'refund_pending');
 
   if (loading) {
     return (
@@ -453,7 +459,7 @@ export default function OrderDetailPage() {
                 <CreditCard className="w-4 h-4" /> Process Online Refund
               </button>
             )}
-            {order.cod_collected && codRefundable > 0 && order.invoice_number && (
+            {refundEligibility?.eligible && order.cod_collected && codRefundable > 0 && order.invoice_number && (
               <button onClick={() => { setCODRefundAmount((codRefundable / 100).toString()); setShowCODRefund(true); }}
                 className="w-full py-2.5 bg-amber-600 text-white rounded-lg text-sm font-medium hover:bg-amber-700 flex items-center justify-center gap-2">
                 <CreditCard className="w-4 h-4" /> Record COD Reimbursement
