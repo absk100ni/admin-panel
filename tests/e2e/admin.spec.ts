@@ -106,6 +106,29 @@ test('refund action sends the reviewed amount', async ({ page }) => {
   await expect.poll(() => refundAmount).toBe(129900);
 });
 
+test('view invoice opens the document even when the API is slow', async ({ page, context }) => {
+  await authenticate(page);
+  await page.route('**/api/v1/admin/orders/order-1/invoice', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2500)); // longer than the popup-blocker grace period
+    await route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body><h1>TAX INVOICE INV-2627-000001</h1></body></html>' });
+  });
+  await page.goto('/orders/order-1');
+  const popupPromise = context.waitForEvent('page');
+  await page.getByRole('button', { name: 'View Invoice' }).click();
+  const popup = await popupPromise;
+  await expect(popup.getByRole('heading', { name: /TAX INVOICE INV-2627-000001/ })).toBeVisible({ timeout: 10000 });
+});
+
+test('view invoice shows the backend reason when the invoice is not ready', async ({ page }) => {
+  await authenticate(page);
+  await page.route('**/api/v1/admin/orders/order-1/invoice', async (route) => route.fulfill({
+    status: 422, contentType: 'application/json', body: JSON.stringify({ error: 'Business tax identity is incomplete; invoice cannot be issued', code: 'EINV001' }),
+  }));
+  await page.goto('/orders/order-1');
+  await page.getByRole('button', { name: 'View Invoice' }).click();
+  await expect(page.getByText('Business tax identity is incomplete; invoice cannot be issued')).toBeVisible();
+});
+
 test('locked refund surfaces reconciliation and records the provider outcome', async ({ page }) => {
   await authenticate(page);
   await page.route('**/api/v1/admin/orders/order-1', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({

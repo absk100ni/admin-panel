@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Truck, Package, MapPin, CreditCard, Clock, ExternalLink, Download, Loader2, FileText, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { openDocumentWindow, showDocument, closeDocumentWindow, documentErrorMessage } from '../utils/openDocument';
 import { getOrderById, pushOrderToShipmozo, getOrderInvoice, getReturns, getRefundEligibility, processRefund, recordCODRefund, reconcileCreditNote, reconcileRefund, getCreditNote } from '../services/api';
 
 const badgeMap: Record<string, string> = {
@@ -79,13 +80,13 @@ export default function OrderDetailPage() {
   const handleViewInvoice = async () => {
     if (!id) return;
     setInvoiceLoading(true);
+    const win = openDocumentWindow(); // must happen before any await
     try {
       const res = await getOrderInvoice(id);
-      const blob = new Blob([res.data], { type: 'text/html' });
-      const url = URL.createObjectURL(blob);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      showDocument(win, res.data, `invoice-${order?.invoice_number || order?.order_number || id}.html`);
     } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Failed to load invoice');
+      closeDocumentWindow(win);
+      toast.error(documentErrorMessage(err, 'Failed to load invoice'));
     } finally {
       setInvoiceLoading(false);
     }
@@ -93,13 +94,13 @@ export default function OrderDetailPage() {
 
   const handleViewCreditNote = async (number: string) => {
     if (!id) return;
+    const win = openDocumentWindow();
     try {
       const res = await getCreditNote(id, number);
-      const url = URL.createObjectURL(new Blob([res.data], { type: 'text/html' }));
-      window.open(url, '_blank', 'noopener,noreferrer');
-      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      showDocument(win, res.data, `credit-note-${number}.html`);
     } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Failed to load credit note');
+      closeDocumentWindow(win);
+      toast.error(documentErrorMessage(err, 'Failed to load credit note'));
     }
   };
 
