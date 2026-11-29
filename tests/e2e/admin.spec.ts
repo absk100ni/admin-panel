@@ -106,6 +106,43 @@ test('refund action sends the reviewed amount', async ({ page }) => {
   await expect.poll(() => refundAmount).toBe(129900);
 });
 
+test('product form saves options as variants in paise', async ({ page }) => {
+  await authenticate(page);
+  let payload: any;
+  await page.route('**/api/v1/admin/products/product-1', async (route) => {
+    payload = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Product updated' }) });
+  });
+  await page.goto('/products');
+  await page.getByTitle('Edit product').click();
+  await page.getByRole('button', { name: '+ Add option' }).click();
+  await page.getByLabel('Option name').fill('Colour');
+  await page.getByLabel('Option value').fill('Black');
+  await page.getByLabel('Option price').fill('1399.50');
+  await page.getByLabel('Option stock').fill('3');
+  await page.getByRole('button', { name: 'Update Product' }).click();
+  await expect.poll(() => payload?.variants?.length).toBe(1);
+  expect(payload.variants[0]).toMatchObject({ name: 'Colour', value: 'Black', price: 139950, stock: 3 });
+  expect(typeof payload.variants[0].id).toBe('string');
+});
+
+test('maintenance flag asks for confirmation before changing', async ({ page }) => {
+  await authenticate(page);
+  let updates = 0;
+  await page.route('**/api/v1/admin/feature-flags/website_maintenance', async (route) => {
+    updates++;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ key: 'website_maintenance', enabled: true }) });
+  });
+  await page.goto('/feature-flags');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.getByRole('switch', { name: 'Toggle website_maintenance' }).click();
+  await page.waitForTimeout(300);
+  expect(updates).toBe(0);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('switch', { name: 'Toggle website_maintenance' }).click();
+  await expect.poll(() => updates).toBe(1);
+});
+
 test('view invoice opens the document even when the API is slow', async ({ page, context }) => {
   await authenticate(page);
   await page.route('**/api/v1/admin/orders/order-1/invoice', async (route) => {

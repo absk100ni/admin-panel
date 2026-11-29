@@ -23,6 +23,10 @@ export default function ProductsPage() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [categoryTree, setCategoryTree] = useState<Category[]>([]);
   const [saving, setSaving] = useState(false);
+  // Product options (variants). Rows are edited in rupees and converted to paise
+  // on save; the id is preserved on edit so existing cart/order lines keep matching.
+  type VariantRow = { id: string; name: string; value: string; price: string; stock: string };
+  const [variants, setVariants] = useState<VariantRow[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const imgRef = useRef<HTMLInputElement>(null);
   const multiImgRef = useRef<HTMLInputElement>(null);
@@ -187,6 +191,19 @@ export default function ProductsPage() {
       const adv = parseInt(form.advance_percent);
       if (isNaN(adv) || adv < 0 || adv > 100) return 'Advance % must be 0–100';
     }
+    const seen = new Set<string>();
+    for (const row of variants) {
+      if (!row.name.trim() || !row.value.trim()) return 'Each option needs a name (e.g. Colour) and a value (e.g. Black)';
+      const key = `${row.name.trim().toLowerCase()}:${row.value.trim().toLowerCase()}`;
+      if (seen.has(key)) return `Option "${row.name}: ${row.value}" is listed twice`;
+      seen.add(key);
+      const vStock = parseInt(row.stock, 10);
+      if (!Number.isInteger(vStock) || vStock < 0) return `Stock for option "${row.value}" must be 0 or more`;
+      if (row.price) {
+        const vPrice = parseFloat(row.price);
+        if (isNaN(vPrice) || vPrice <= 0) return `Price for option "${row.value}" must be positive, or blank to use the product price`;
+      }
+    }
     return null;
   };
 
@@ -223,6 +240,13 @@ export default function ProductsPage() {
     thumbnail,
     images,
     advance_percent: form.advance_percent ? parseInt(form.advance_percent) : null,
+    variants: variants.map((row) => ({
+      id: row.id,
+      name: row.name.trim(),
+      value: row.value.trim(),
+      stock: parseInt(row.stock, 10),
+      price: row.price ? rupeesToPaise(row.price) : 0,
+    })),
     version: editingProduct?.version ?? 0,
   });
 
@@ -271,6 +295,7 @@ export default function ProductsPage() {
     });
     setThumbnail(p.thumbnail || '');
     setImages(p.images || []);
+    setVariants((p.variants || []).map((v: any) => ({ id: v.id, name: v.name || '', value: v.value || '', price: v.price ? (v.price / 100).toString() : '', stock: (v.stock ?? 0).toString() })));
     setShowForm(true);
   };
 
@@ -279,6 +304,7 @@ export default function ProductsPage() {
     setForm(emptyForm);
     setThumbnail('');
     setImages([]);
+    setVariants([]);
     setShowForm(true);
   };
 
@@ -288,12 +314,18 @@ export default function ProductsPage() {
     setForm(emptyForm);
     setThumbnail('');
     setImages([]);
+    setVariants([]);
   };
+
+  const newVariantId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const addVariant = () => setVariants([...variants, { id: newVariantId(), name: variants[0]?.name || '', value: '', price: '', stock: '0' }]);
+  const updateVariant = (index: number, patch: Partial<VariantRow>) => setVariants(variants.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  const removeVariant = (index: number) => setVariants(variants.filter((_, i) => i !== index));
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this product?')) return;
-    try { await api.delete(`/admin/products/${id}`); toast.success('Deleted'); load(); }
-    catch { toast.error('Failed'); }
+    try { await api.delete(`/admin/products/${id}`); toast.success('Product hidden from the storefront'); load(); }
+    catch (err: any) { toast.error(err.response?.data?.error || 'Product could not be deleted'); }
   };
 
   const filtered = products.filter(p => !search || p.name?.toLowerCase().includes(search.toLowerCase()));
@@ -456,6 +488,29 @@ export default function ProductsPage() {
                     </button>
                   )}
                 </div>
+              </div>
+
+              <div data-testid="variant-editor">
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-xs font-medium text-gray-600">Product options (optional)</label>
+                  <button type="button" onClick={addVariant} className="text-xs text-blue-600 font-medium hover:underline">+ Add option</button>
+                </div>
+                <p className="text-[11px] text-gray-500 mb-2">For products sold in sizes, colours or packs. Customers must pick one before adding to cart. Option stock is counted per option; the product stock above is the overall cap.</p>
+                {variants.length === 0 ? (
+                  <p className="text-xs text-gray-400 border border-dashed rounded-lg p-3 text-center">No options. The product is sold as a single item.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {variants.map((row, index) => (
+                      <div key={row.id} className="grid grid-cols-12 gap-2 items-center">
+                        <input aria-label="Option name" className="col-span-3 border rounded-lg px-2 py-1.5 text-sm" placeholder="Colour" value={row.name} onChange={e => updateVariant(index, { name: e.target.value })} />
+                        <input aria-label="Option value" className="col-span-3 border rounded-lg px-2 py-1.5 text-sm" placeholder="Black" value={row.value} onChange={e => updateVariant(index, { value: e.target.value })} />
+                        <input aria-label="Option price" className="col-span-3 border rounded-lg px-2 py-1.5 text-sm" placeholder="₹ (blank = product price)" type="number" min="0.01" step="0.01" value={row.price} onChange={e => updateVariant(index, { price: e.target.value })} />
+                        <input aria-label="Option stock" className="col-span-2 border rounded-lg px-2 py-1.5 text-sm" placeholder="Stock" type="number" min="0" value={row.stock} onChange={e => updateVariant(index, { stock: e.target.value })} />
+                        <button type="button" aria-label="Remove option" onClick={() => removeVariant(index)} className="col-span-1 p-1.5 text-gray-400 hover:text-red-600"><X className="w-4 h-4" /></button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
