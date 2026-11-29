@@ -321,7 +321,7 @@ export default function ProductsPage() {
       </div>
 
       <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 mb-4 text-xs text-blue-700">
-        <strong>CSV Format:</strong> name, price (paise), category, description, sku, stock, weight, length_cm, width_cm, height_cm, gst_percent, hsn_code, tags (pipe-separated), thumbnail, images (pipe-separated), compare_at_price
+        <strong>CSV Format:</strong> name, price_paise, category, description, sku, stock, weight, length_cm, width_cm, height_cm, gst_percent, hsn_code, tags (pipe-separated), thumbnail, images (pipe-separated), compare_at_price_paise. Prices must be integer paise (₹499.00 = 49900).
       </div>
 
       {showForm && (
