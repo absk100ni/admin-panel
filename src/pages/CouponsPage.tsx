@@ -108,7 +108,10 @@ export default function CouponsPage() {
       min_order: form.min_order ? Math.round(parseFloat(form.min_order) * 100) : 0,
       max_discount: form.max_discount ? Math.round(parseFloat(form.max_discount) * 100) : 0,
       usage_limit: form.usage_limit ? parseInt(form.usage_limit) : 0,
-      expires_at: form.expires_at || null,
+      // Date picker gives YYYY-MM-DD; the backend treats it as valid through the
+      // end of that day (IST). Omit the key entirely when blank so an edit keeps
+      // the current expiry instead of writing null.
+      ...(form.expires_at ? { expires_at: form.expires_at } : {}),
       is_active: form.is_active,
     };
     try {
