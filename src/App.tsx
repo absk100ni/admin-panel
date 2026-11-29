@@ -71,7 +71,6 @@ export default function App() {
           <Route path="/coupons" element={<ProtectedPage><CouponsPage /></ProtectedPage>} />
           <Route path="/feature-flags" element={<ProtectedPage><FeatureFlagsPage /></ProtectedPage>} />
           <Route path="/operations" element={<ProtectedPage><OperationsPage /></ProtectedPage>} />
-          <Route path="/settings" element={<ProtectedPage><div className="text-gray-500">Settings page — coming soon</div></ProtectedPage>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
