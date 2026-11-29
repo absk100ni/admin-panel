@@ -8,11 +8,11 @@ import { getOrders, updateOrderStatus } from '../services/api';
 // P0-3: Legal state machine transitions
 const STATE_MACHINE: Record<string, string[]> = {
   pending_payment: ['cancelled'],
-  placed: ['confirmed', 'cancelled'],
-  confirmed: ['processing', 'cancelled'],
-  processing: ['shipped', 'cancelled'],
-  shipped: ['out_for_delivery'],
-  out_for_delivery: ['delivered'],
+  placed: ['cancelled'],
+  confirmed: ['cancelled'],
+  processing: ['cancelled'],
+  shipped: [],
+  out_for_delivery: [],
   delivered: [], // terminal (return flow handled separately)
   cancelled: [], // terminal
   expired: [], // terminal

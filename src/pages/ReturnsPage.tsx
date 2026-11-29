@@ -24,6 +24,7 @@ export default function ReturnsPage() {
   const [adminNote, setAdminNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [approvedBanner, setApprovedBanner] = useState<{ id: string; orderId: string } | null>(null);
+  const [completeModal, setCompleteModal] = useState<any | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -35,11 +36,11 @@ export default function ReturnsPage() {
 
   useEffect(() => { load(); }, [filter]);
 
-  const handleAction = async (id: string, status: 'approved' | 'rejected' | 'completed', note?: string) => {
+  const handleAction = async (id: string, status: 'approved' | 'rejected' | 'completed', note?: string, restockItems?: any[]) => {
     setSubmitting(true);
     setActionId(id);
     try {
-      await updateReturn(id, { status, admin_note: note });
+      await updateReturn(id, { status, admin_note: note, ...(status === 'completed' ? { restock_items: restockItems || [] } : {}) });
       toast.success(`Return ${status} successfully`);
       if (status === 'approved') {
         const ret = returns.find(r => r.id === id);
@@ -55,6 +56,7 @@ export default function ReturnsPage() {
       setActionId(null);
       setNoteModal(null);
       setAdminNote('');
+      setCompleteModal(null);
     }
   };
 
@@ -166,7 +168,7 @@ export default function ReturnsPage() {
                   )}
                   {r.status === 'approved' && (
                     <button
-                      onClick={() => handleAction(r.id, 'completed')}
+                      onClick={() => setCompleteModal(r)}
                       disabled={submitting && actionId === r.id}
                       className="p-1.5 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 disabled:opacity-50 flex items-center gap-1 text-xs"
                       title="Mark Completed"
@@ -180,6 +182,23 @@ export default function ReturnsPage() {
           </tbody>
         </table>
       </div>
+
+      {completeModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl p-6 max-w-lg w-full shadow-2xl">
+            <h3 className="font-bold text-lg mb-2">Complete return and reconcile inventory</h3>
+            <p className="text-sm text-gray-600 mb-4">Choose whether the received items are sellable. This decision updates inventory atomically and cannot be repeated.</p>
+            <div className="space-y-2 mb-5">
+              {(completeModal.items || []).map((item: any) => <div key={`${item.product_id}:${item.variant_id || ''}`} className="rounded-lg border p-3 text-sm"><span className="font-mono text-xs">{item.product_id}</span>{item.variant_id && <span className="ml-2 text-gray-500">variant {item.variant_id}</span>}<span className="float-right">Qty {item.qty}</span></div>)}
+            </div>
+            <div className="flex flex-col gap-2">
+              <button onClick={() => handleAction(completeModal.id, 'completed', 'Received and restocked', (completeModal.items || []).map((item: any) => ({ product_id: item.product_id, variant_id: item.variant_id, qty: item.qty })))} disabled={submitting} className="btn-primary">Complete and restock all listed items</button>
+              <button onClick={() => handleAction(completeModal.id, 'completed', 'Received but not restocked', [])} disabled={submitting} className="px-4 py-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-sm font-medium">Complete as damaged/non-sellable</button>
+              <button onClick={() => setCompleteModal(null)} disabled={submitting} className="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-lg text-sm">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Admin Note Modal */}
       {noteModal && (

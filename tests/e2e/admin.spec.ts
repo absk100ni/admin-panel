@@ -24,6 +24,7 @@ async function mockAdminApi(page: Page) {
     if (path === '/categories/tree') return json({ categories: [{ id: 'cat-1', name: 'Lighting', slug: 'lighting', level: 1, is_active: true, children: [] }] });
     if (path === '/admin/orders' && method === 'GET') return json({ orders: [{ id: 'order-1', order_number: 'ORD-20001', status: 'confirmed', payment_status: 'paid', payment_plan: 'full', total: 129900, advance_amount: 129900, cod_amount: 0, refund_amount: 0, created_at: '2026-11-14T10:00:00Z', items: [{ product_id: product.id, name: product.name, quantity: 1, price: product.price }], shipping_address: { name: 'A Customer', phone: '9999999999', line1: '10 Market Road', city: 'Faridabad', state: 'Haryana', pincode: '121003' } }], total: 1 });
     if (path === '/admin/orders/order-1' && method === 'GET') return json({ id: 'order-1', order_number: 'ORD-20001', status: 'confirmed', payment_status: 'paid', payment_plan: 'full', payment_id: 'pay_1', total: 129900, advance_amount: 129900, cod_amount: 0, refund_amount: 0, created_at: '2026-11-14T10:00:00Z', items: [{ product_id: product.id, name: product.name, quantity: 1, price: product.price }], shipping_address: { name: 'A Customer', phone: '9999999999', line1: '10 Market Road', city: 'Faridabad', state: 'Haryana', pincode: '121003' } });
+    if (path === '/admin/orders/order-1/refund-eligibility' && method === 'GET') return json({ eligible: true, reason: 'cancelled order', online_refundable: 129900, cod_refundable: 0, invoice_required: false });
     if (path === '/admin/orders/order-1/refund' && method === 'POST') return json({ message: 'Refund processed', refund_id: 'rfnd_1', refund_amount: 129900 });
     if (path === '/admin/orders/order-1/push-shipmozo' && method === 'POST') return json({ status: 'awaiting_courier', provider_order_id: 'SMZ-1', message: 'Order pushed to Shipmozo' }, 201);
     if (path === '/admin/reviews' && method === 'GET') return json({ reviews: [{ id: 'review-1', product_id: product.id, user_name: 'A Customer', rating: 4, comment: 'Useful on site', is_verified: true, is_approved: false }] });
@@ -99,7 +100,7 @@ test('refund action sends the reviewed amount', async ({ page }) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Refund processed', refund_id: 'rfnd_1', refund_amount: refundAmount }) });
   });
   await page.goto('/orders/order-1');
-  await page.getByRole('button', { name: 'Process Refund' }).click();
+  await page.getByRole('button', { name: 'Process Online Refund' }).click();
   await expect(page.getByText('Paid amount: ₹1,299')).toBeVisible();
   await page.getByRole('button', { name: 'Refund ₹1299' }).click();
   await expect.poll(() => refundAmount).toBe(129900);
@@ -135,6 +136,21 @@ test('return approval is explicit and does not call refund', async ({ page }) =>
   await page.getByRole('button', { name: 'Approve', exact: true }).last().click();
   await expect.poll(() => approvalCalls).toBe(1);
   expect(refundCalls).toBe(0);
+});
+
+test('completed return records explicit inventory disposition', async ({ page }) => {
+  await authenticate(page);
+  await page.route('**/api/v1/admin/returns?status=requested', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ return_requests: [{ id: 'return-1', order_id: 'order-1', type: 'return', status: 'approved', items: [{ product_id: product.id, qty: 1, reason: 'Damaged' }], created_at: '2026-11-14T10:00:00Z' }] }) }));
+  let completion: any;
+  await page.route('**/api/v1/admin/returns/return-1', async (route) => {
+    completion = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'updated', status: 'completed' }) });
+  });
+  await page.goto('/returns');
+  await page.getByTitle('Mark Completed').click();
+  await page.getByRole('button', { name: 'Complete and restock all listed items' }).click();
+  await expect.poll(() => completion?.status).toBe('completed');
+  expect(completion.restock_items).toEqual([{ product_id: product.id, qty: 1 }]);
 });
 
 test('contact message can be marked resolved', async ({ page }) => {
