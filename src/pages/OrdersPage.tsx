@@ -5,7 +5,9 @@ import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { getOrders, updateOrderStatus } from '../services/api';
 
-// P0-3: Legal state machine transitions
+// Admin-initiated transitions. The backend only accepts "cancelled"; every
+// forward step is owned by payment capture or Shipmozo tracking. Keys must be
+// order statuses (refund_pending/refunded are payment statuses, not order states).
 const STATE_MACHINE: Record<string, string[]> = {
   pending_payment: ['cancelled'],
   placed: ['cancelled'],
@@ -16,23 +18,30 @@ const STATE_MACHINE: Record<string, string[]> = {
   delivered: [], // terminal (return flow handled separately)
   cancelled: [], // terminal
   expired: [], // terminal
-  refund_pending: ['refunded'],
-  refunded: [], // terminal
+  abandoned: [], // terminal
   returned: [], // terminal
+  delivery_failed: [],
+  rto_in_transit: [],
+  rto_delivered: [],
 };
 
 // Must mirror backend order state machine (internal/order/state_machine.go)
 const allStatuses = [
   'all', 'placed', 'confirmed', 'processing', 'shipped',
-  'out_for_delivery', 'delivered', 'cancelled', 'expired',
-  'abandoned', 'returned',
+  'out_for_delivery', 'delivered', 'delivery_failed', 'rto_in_transit', 'rto_delivered',
+  'cancelled', 'expired', 'abandoned', 'returned',
 ];
+
+const statusLabels: Record<string, string> = {
+  pending_payment: 'Pending Payment', out_for_delivery: 'Out for Delivery',
+  delivery_failed: 'Delivery Failed (NDR)', rto_in_transit: 'Returning to Origin', rto_delivered: 'Returned to Origin',
+};
 
 const badgeMap: Record<string, string> = {
   pending_payment: 'badge-yellow', placed: 'badge-yellow', confirmed: 'badge-blue',
   processing: 'badge-purple', shipped: 'badge-blue', out_for_delivery: 'badge-blue',
-  delivered: 'badge-green', cancelled: 'badge-red', expired: 'badge-red',
-  refund_pending: 'badge-yellow', refunded: 'badge-green', returned: 'badge-gray',
+  delivered: 'badge-green', cancelled: 'badge-red', expired: 'badge-red', abandoned: 'badge-gray',
+  delivery_failed: 'badge-red', rto_in_transit: 'badge-yellow', rto_delivered: 'badge-red', returned: 'badge-gray',
 };
 
 // P0-4: Payment status filter options
@@ -127,7 +136,7 @@ export default function OrdersPage() {
         {allStatuses.map(s => (
           <button key={s} onClick={() => setFilter(s)}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize ${filter === s ? 'bg-primary-600 text-white' : 'bg-white border text-gray-600 hover:bg-gray-50'}`}>
-            {s === 'refund_pending' ? 'Refund Pending' : s === 'pending_payment' ? 'Pending Payment' : s === 'out_for_delivery' ? 'Out for Delivery' : s}
+            {statusLabels[s] || s}
           </button>
         ))}
       </div>

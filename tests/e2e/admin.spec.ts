@@ -106,6 +106,38 @@ test('refund action sends the reviewed amount', async ({ page }) => {
   await expect.poll(() => refundAmount).toBe(129900);
 });
 
+test('locked refund surfaces reconciliation and records the provider outcome', async ({ page }) => {
+  await authenticate(page);
+  await page.route('**/api/v1/admin/orders/order-1', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    id: 'order-1', order_number: 'ORD-20001', status: 'cancelled', payment_status: 'refund_pending', payment_plan: 'full', payment_id: 'pay_1',
+    total: 129900, advance_amount: 129900, cod_amount: 0, refund_amount: 0, refund_requested_amount: 129900,
+    refund_processing: true, refund_reconciliation_required: true, refund_reconciliation_error: 'razorpay timeout',
+    created_at: '2026-11-14T10:00:00Z', items: [{ product_id: product.id, name: product.name, quantity: 1, price: product.price }],
+    shipping_address: { name: 'A Customer', phone: '9999999999', line1: '10 Market Road', city: 'Faridabad', state: 'Haryana', pincode: '121003' },
+  }) }));
+  await page.route('**/api/v1/admin/returns**', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ return_requests: [] }) }));
+  let reconcilePayload: any;
+  let refundCalls = 0;
+  await page.route('**/api/v1/admin/orders/order-1/reconcile-refund', async (route) => {
+    reconcilePayload = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Provider refund recorded' }) });
+  });
+  page.on('request', (request) => {
+    if (request.url().endsWith('/admin/orders/order-1/refund') && request.method() === 'POST') refundCalls++;
+  });
+  await page.goto('/orders/order-1');
+  await expect(page.getByTestId('reconciliation-panel')).toBeVisible();
+  await expect(page.getByText('razorpay timeout')).toBeVisible();
+  // The ordinary refund action is hidden while the lock is held.
+  await expect(page.getByRole('button', { name: 'Process Online Refund' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Resolve Refund Outcome' }).click();
+  await page.getByPlaceholder('rfnd_...').fill('rfnd_manual_1');
+  await page.getByRole('button', { name: 'Record provider refund' }).click();
+  await expect.poll(() => reconcilePayload?.outcome).toBe('refunded');
+  expect(reconcilePayload).toMatchObject({ provider_refund_id: 'rfnd_manual_1', amount: 129900 });
+  expect(refundCalls).toBe(0);
+});
+
 test('Shipmozo push requires confirmation and does not assign courier', async ({ page }) => {
   await authenticate(page);
   let shipmentCalls = 0;

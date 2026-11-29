@@ -2,8 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Truck, Package, MapPin, CreditCard, Clock, ExternalLink, Download, Loader2, FileText, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { getOrderById, pushOrderToShipmozo, getOrderInvoice, getReturns } from '../services/api';
-import api from '../services/api';
+import { getOrderById, pushOrderToShipmozo, getOrderInvoice, getReturns, getRefundEligibility, processRefund, recordCODRefund, reconcileCreditNote, reconcileRefund, getCreditNote } from '../services/api';
 
 const badgeMap: Record<string, string> = {
   pending_payment: 'badge-yellow', placed: 'badge-yellow', confirmed: 'badge-blue',
@@ -29,6 +28,10 @@ export default function OrderDetailPage() {
   const [invoiceLoading, setInvoiceLoading] = useState(false);
   const [returnRequest, setReturnRequest] = useState<any>(null);
   const [refundEligibility, setRefundEligibility] = useState<any>(null);
+  const [showRefundReconcile, setShowRefundReconcile] = useState(false);
+  const [reconcileRefundId, setReconcileRefundId] = useState('');
+  const [reconcileAmount, setReconcileAmount] = useState('');
+  const [reconciling, setReconciling] = useState(false);
   // P0-2c: Partial refund amount state
   const [refundAmount, setRefundAmount] = useState('');
 
@@ -45,18 +48,18 @@ export default function OrderDetailPage() {
 
   useEffect(() => {
     if (!id) return;
-    getReturns()
+    getReturns(undefined, id)
       .then(r => {
         const returns = r.data.return_requests || r.data.returns || [];
         const match = returns.find((ret: any) => ret.order_id === id);
-        if (match) setReturnRequest(match);
+        setReturnRequest(match || null);
       })
       .catch(() => {});
-  }, [id]);
+  }, [id, order?.updated_at]);
 
   useEffect(() => {
     if (!id) return;
-    api.get(`/admin/orders/${id}/refund-eligibility`)
+    getRefundEligibility(id)
       .then(response => setRefundEligibility(response.data))
       .catch(() => setRefundEligibility(null));
   }, [id, order?.updated_at]);
@@ -91,7 +94,7 @@ export default function OrderDetailPage() {
   const handleViewCreditNote = async (number: string) => {
     if (!id) return;
     try {
-      const res = await api.get(`/admin/orders/${id}/credit-notes/${encodeURIComponent(number)}`, { responseType: 'text' });
+      const res = await getCreditNote(id, number);
       const url = URL.createObjectURL(new Blob([res.data], { type: 'text/html' }));
       window.open(url, '_blank', 'noopener,noreferrer');
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -103,11 +106,37 @@ export default function OrderDetailPage() {
   const handleReconcileCreditNote = async () => {
     if (!id) return;
     try {
-      await api.post(`/admin/orders/${id}/reconcile-credit-note`);
+      await reconcileCreditNote(id);
       toast.success('Credit note reconciled');
       load();
     } catch (err: any) {
       toast.error(err.response?.data?.error || 'Credit note reconciliation failed');
+    }
+  };
+
+  const handleReconcileRefund = async (outcome: 'refunded' | 'not_refunded') => {
+    if (!id) return;
+    const payload: { outcome: 'refunded' | 'not_refunded'; provider_refund_id?: string; amount?: number } = { outcome };
+    if (outcome === 'refunded') {
+      const refundId = reconcileRefundId.trim();
+      const amountPaise = Math.round(parseFloat(reconcileAmount) * 100);
+      if (!refundId) { toast.error('Enter the refund ID shown in the payment provider dashboard'); return; }
+      if (!Number.isFinite(amountPaise) || amountPaise <= 0) { toast.error('Enter the refunded amount'); return; }
+      payload.provider_refund_id = refundId;
+      payload.amount = amountPaise;
+    }
+    setReconciling(true);
+    try {
+      await reconcileRefund(id, payload);
+      toast.success(outcome === 'refunded' ? 'Provider refund recorded' : 'Refund lock released; you can retry the refund');
+      setShowRefundReconcile(false);
+      setReconcileRefundId('');
+      setReconcileAmount('');
+      load();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Refund reconciliation failed');
+    } finally {
+      setReconciling(false);
     }
   };
 
@@ -144,7 +173,7 @@ export default function OrderDetailPage() {
 
     setRefunding(true);
     try {
-      await api.post(`/admin/orders/${id}/refund`, { amount: amountPaise });
+      await processRefund(id, amountPaise);
       toast.success('Refund processed successfully!');
       setShowRefundConfirm(false);
       load();
@@ -164,7 +193,7 @@ export default function OrderDetailPage() {
     }
     setRefunding(true);
     try {
-      await api.post(`/admin/orders/${id}/cod-refund`, { amount: amountPaise, reference: codRefundReference.trim() });
+      await recordCODRefund(id, amountPaise, codRefundReference.trim());
       toast.success('COD reimbursement recorded and credit note created');
       setShowCODRefund(false);
       setCODRefundAmount('');
@@ -179,7 +208,8 @@ export default function OrderDetailPage() {
 
   const canShip = order && order.status === 'confirmed' && !order.shipment_id && !order.shipmozo_order_id;
   const invoiceAvailable = order?.payment_status === 'paid' && !(order?.payment_plan === 'partial' && order?.cod_amount > 0 && !order?.cod_collected);
-  const canRefund = order && refundEligibility?.eligible && !refundEligibility?.invoice_required && maxRefundable > 0 && (order.payment_status === 'paid' || order.payment_status === 'refund_pending');
+  const refundLocked = !!(order?.refund_reconciliation_required || order?.refund_processing);
+  const canRefund = order && !refundLocked && refundEligibility?.eligible && !refundEligibility?.invoice_required && maxRefundable > 0 && (order.payment_status === 'paid' || order.payment_status === 'refund_pending');
 
   if (loading) {
     return (
@@ -246,6 +276,44 @@ export default function OrderDetailPage() {
               <span className="font-bold text-lg">{formatMoney(order.total || order.price || 0)}</span>
             </div>
           </div>
+
+          {/* Reconciliation state. These are set by the backend when a provider
+              outcome is ambiguous; each one blocks a money/inventory action until an
+              operator verifies the provider and resolves it. */}
+          {(order.refund_reconciliation_required || order.refund_processing || order.payment_reconciliation_required || order.payment_validation_mismatch || order.shipment_reconciliation_required || order.shipment_cancellation_blocked || order.stock_release_reconciliation_required) && (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-5 shadow-sm space-y-3" data-testid="reconciliation-panel">
+              <h3 className="font-semibold text-red-900">Needs operator reconciliation</h3>
+              {(order.refund_reconciliation_required || order.refund_processing) && (
+                <div className="text-sm text-red-900">
+                  <p className="font-medium">Refund outcome unconfirmed</p>
+                  <p className="mt-1 text-xs">{order.refund_reconciliation_error || 'A refund attempt is still locked. Online refunds are blocked until this is resolved.'}</p>
+                  {order.refund_reconciliation_id && <p className="mt-1 font-mono text-xs">Provider refund reference: {order.refund_reconciliation_id}</p>}
+                  <p className="mt-1 text-xs">Check the payment provider dashboard for this order's payment ({order.payment_id || 'no payment id'}) before choosing an outcome below.</p>
+                </div>
+              )}
+              {order.payment_reconciliation_required && (
+                <div className="text-sm text-red-900">
+                  <p className="font-medium">Payment record mismatch</p>
+                  <p className="mt-1 text-xs">{order.payment_reconciliation_error || 'Provider and local payment state disagree. Do not fulfil until verified.'}</p>
+                </div>
+              )}
+              {order.payment_validation_mismatch && (
+                <p className="text-sm text-red-900 font-medium">Provider payment amount/currency does not match this order. Do not fulfil or refund until the provider payment is verified.</p>
+              )}
+              {order.shipment_reconciliation_required && (
+                <div className="text-sm text-red-900">
+                  <p className="font-medium">Shipmozo state mismatch</p>
+                  <p className="mt-1 text-xs">{order.shipment_reconciliation_error || 'Compare the Shipmozo order with this order before any shipment action.'}</p>
+                </div>
+              )}
+              {order.shipment_cancellation_blocked && (
+                <p className="text-sm text-red-900">Cancellation is blocked until Shipmozo confirms the order is cancelled there. Cancel it in Shipmozo first.</p>
+              )}
+              {order.stock_release_reconciliation_required && (
+                <p className="text-sm text-red-900">Stock restoration for this order did not complete. Verify product stock before correcting it manually.</p>
+              )}
+            </div>
+          )}
 
           {/* Payment */}
           <div className="bg-white rounded-xl border p-6 shadow-sm">
@@ -430,6 +498,10 @@ export default function OrderDetailPage() {
             {order.credit_note_reconciliation_required && (
               <button onClick={handleReconcileCreditNote} className="w-full py-2.5 bg-amber-600 text-white rounded-lg text-sm font-medium hover:bg-amber-700">Reconcile Credit Note</button>
             )}
+            {(order.refund_reconciliation_required || order.refund_processing) && (
+              <button onClick={() => { setReconcileRefundId(order.refund_reconciliation_id || ''); setReconcileAmount(((order.refund_requested_amount || maxRefundable || 0) / 100).toString()); setShowRefundReconcile(true); }}
+                className="w-full py-2.5 bg-red-700 text-white rounded-lg text-sm font-medium hover:bg-red-800">Resolve Refund Outcome</button>
+            )}
 
             {canShip && (
               <button onClick={() => setShowShipConfirm(true)}
@@ -556,6 +628,29 @@ export default function OrderDetailPage() {
               <button onClick={handleCODRefund} disabled={refunding} className="flex-1 py-2.5 bg-amber-600 text-white rounded-lg text-sm font-medium disabled:opacity-50">{refunding ? 'Recording...' : 'Record reimbursement'}</button>
               <button onClick={() => setShowCODRefund(false)} className="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-lg text-sm">Cancel</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showRefundReconcile && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl p-6 max-w-lg w-full shadow-2xl">
+            <h3 className="font-bold text-lg mb-2">Resolve refund outcome</h3>
+            <p className="text-sm text-gray-600 mb-4">Open the payment provider dashboard and check payment <span className="font-mono">{order.payment_id}</span>. Record what the provider shows. No provider call is made from here.</p>
+            <div className="rounded-lg border border-gray-200 p-4 mb-3">
+              <p className="text-sm font-semibold text-gray-900 mb-2">Provider shows the refund was issued</p>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Provider refund ID</label>
+              <input value={reconcileRefundId} onChange={event => setReconcileRefundId(event.target.value)} placeholder="rfnd_..." className="w-full border rounded-lg px-3 py-2 text-sm mb-3 font-mono" />
+              <label className="block text-xs font-medium text-gray-600 mb-1">Refunded amount (₹)</label>
+              <input type="number" min="1" step="0.01" value={reconcileAmount} onChange={event => setReconcileAmount(event.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm mb-3" />
+              <button onClick={() => handleReconcileRefund('refunded')} disabled={reconciling} className="w-full py-2.5 bg-blue-600 text-white rounded-lg text-sm font-medium disabled:opacity-50">{reconciling ? 'Saving...' : 'Record provider refund'}</button>
+            </div>
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 mb-4">
+              <p className="text-sm font-semibold text-amber-900 mb-2">Provider shows no refund was issued</p>
+              <p className="text-xs text-amber-900 mb-3">Releases the lock so the normal refund action can be retried. Nothing is refunded by this step.</p>
+              <button onClick={() => handleReconcileRefund('not_refunded')} disabled={reconciling} className="w-full py-2.5 border border-amber-400 text-amber-900 rounded-lg text-sm font-medium disabled:opacity-50">Release lock and allow retry</button>
+            </div>
+            <button onClick={() => setShowRefundReconcile(false)} disabled={reconciling} className="w-full px-4 py-2.5 bg-gray-100 text-gray-600 rounded-lg text-sm">Cancel</button>
           </div>
         </div>
       )}
