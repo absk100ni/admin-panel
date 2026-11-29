@@ -23,6 +23,9 @@ export default function OrderDetailPage() {
   const [refunding, setRefunding] = useState(false);
   const [showShipConfirm, setShowShipConfirm] = useState(false);
   const [showRefundConfirm, setShowRefundConfirm] = useState(false);
+  const [showCODRefund, setShowCODRefund] = useState(false);
+  const [codRefundAmount, setCODRefundAmount] = useState('');
+  const [codRefundReference, setCODRefundReference] = useState('');
   const [invoiceLoading, setInvoiceLoading] = useState(false);
   const [returnRequest, setReturnRequest] = useState<any>(null);
   // P0-2c: Partial refund amount state
@@ -55,6 +58,7 @@ export default function OrderDetailPage() {
     ? order.advance_amount
     : (order?.total || order?.price || 0);
   const maxRefundable = Math.max(0, paidOnline - (order?.refund_amount || 0));
+  const codRefundable = Math.max(0, (order?.cod_amount || 0) - (order?.cod_refund_amount || 0));
 
   // Pre-fill refund amount when opening dialog
   useEffect(() => {
@@ -75,6 +79,29 @@ export default function OrderDetailPage() {
       toast.error(err.response?.data?.error || 'Failed to load invoice');
     } finally {
       setInvoiceLoading(false);
+    }
+  };
+
+  const handleViewCreditNote = async (number: string) => {
+    if (!id) return;
+    try {
+      const res = await api.get(`/admin/orders/${id}/credit-notes/${encodeURIComponent(number)}`, { responseType: 'text' });
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'text/html' }));
+      window.open(url, '_blank', 'noopener,noreferrer');
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Failed to load credit note');
+    }
+  };
+
+  const handleReconcileCreditNote = async () => {
+    if (!id) return;
+    try {
+      await api.post(`/admin/orders/${id}/reconcile-credit-note`);
+      toast.success('Credit note reconciled');
+      load();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Credit note reconciliation failed');
     }
   };
 
@@ -117,6 +144,28 @@ export default function OrderDetailPage() {
       load();
     } catch (err: any) {
       toast.error(err.response?.data?.error || 'Failed to process refund');
+    } finally {
+      setRefunding(false);
+    }
+  };
+
+  const handleCODRefund = async () => {
+    if (!id) return;
+    const amountPaise = Math.round(parseFloat(codRefundAmount) * 100);
+    if (!Number.isFinite(amountPaise) || amountPaise <= 0 || amountPaise > codRefundable || !codRefundReference.trim()) {
+      toast.error('Enter a valid COD reimbursement amount and reference');
+      return;
+    }
+    setRefunding(true);
+    try {
+      await api.post(`/admin/orders/${id}/cod-refund`, { amount: amountPaise, reference: codRefundReference.trim() });
+      toast.success('COD reimbursement recorded and credit note created');
+      setShowCODRefund(false);
+      setCODRefundAmount('');
+      setCODRefundReference('');
+      load();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Failed to record COD reimbursement');
     } finally {
       setRefunding(false);
     }
@@ -367,6 +416,14 @@ export default function OrderDetailPage() {
                 {invoiceLoading ? 'Loading...' : 'View Invoice'}
               </button>
             )}
+            {(order.credit_notes || []).map((note: any) => (
+              <button key={note.number} onClick={() => handleViewCreditNote(note.number)} className="w-full py-2.5 bg-white border border-gray-200 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 flex items-center justify-center gap-2">
+                <FileText className="w-4 h-4" /> Credit Note {note.number}
+              </button>
+            ))}
+            {order.credit_note_reconciliation_required && (
+              <button onClick={handleReconcileCreditNote} className="w-full py-2.5 bg-amber-600 text-white rounded-lg text-sm font-medium hover:bg-amber-700">Reconcile Credit Note</button>
+            )}
 
             {canShip && (
               <button onClick={() => setShowShipConfirm(true)}
@@ -393,7 +450,13 @@ export default function OrderDetailPage() {
             {canRefund && order.payment_status !== 'refunded' && (
               <button onClick={() => setShowRefundConfirm(true)}
                 className="w-full py-2.5 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 flex items-center justify-center gap-2">
-                <CreditCard className="w-4 h-4" /> Process Refund
+                <CreditCard className="w-4 h-4" /> Process Online Refund
+              </button>
+            )}
+            {order.cod_collected && codRefundable > 0 && order.invoice_number && (
+              <button onClick={() => { setCODRefundAmount((codRefundable / 100).toString()); setShowCODRefund(true); }}
+                className="w-full py-2.5 bg-amber-600 text-white rounded-lg text-sm font-medium hover:bg-amber-700 flex items-center justify-center gap-2">
+                <CreditCard className="w-4 h-4" /> Record COD Reimbursement
               </button>
             )}
           </div>
@@ -469,6 +532,23 @@ export default function OrderDetailPage() {
                 className="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-lg text-sm hover:bg-gray-200">
                 Cancel
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showCODRefund && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-2xl">
+            <h3 className="font-bold text-lg mb-2">Record COD Reimbursement</h3>
+            <p className="text-sm text-gray-600 mb-4">Record this only after the customer has received the reimbursement. A GST credit note will be created against the original invoice.</p>
+            <label className="block text-xs font-medium text-gray-600 mb-1">Amount (₹)</label>
+            <input type="number" min="0.01" max={(codRefundable / 100).toFixed(2)} step="0.01" value={codRefundAmount} onChange={event => setCODRefundAmount(event.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm mb-3" />
+            <label className="block text-xs font-medium text-gray-600 mb-1">Bank/UPI reimbursement reference</label>
+            <input value={codRefundReference} onChange={event => setCODRefundReference(event.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm mb-4" />
+            <div className="flex gap-3">
+              <button onClick={handleCODRefund} disabled={refunding} className="flex-1 py-2.5 bg-amber-600 text-white rounded-lg text-sm font-medium disabled:opacity-50">{refunding ? 'Recording...' : 'Record reimbursement'}</button>
+              <button onClick={() => setShowCODRefund(false)} className="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-lg text-sm">Cancel</button>
             </div>
           </div>
         </div>

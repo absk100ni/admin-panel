@@ -99,7 +99,7 @@ test('refund action sends the reviewed amount', async ({ page }) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Refund processed', refund_id: 'rfnd_1', refund_amount: refundAmount }) });
   });
   await page.goto('/orders/order-1');
-  await page.getByRole('button', { name: 'Process Refund' }).click();
+  await page.getByRole('button', { name: 'Process Online Refund' }).click();
   await expect(page.getByText('Paid amount: ₹1,299')).toBeVisible();
   await page.getByRole('button', { name: 'Refund ₹1299' }).click();
   await expect.poll(() => refundAmount).toBe(129900);
@@ -135,6 +135,21 @@ test('return approval is explicit and does not call refund', async ({ page }) =>
   await page.getByRole('button', { name: 'Approve', exact: true }).last().click();
   await expect.poll(() => approvalCalls).toBe(1);
   expect(refundCalls).toBe(0);
+});
+
+test('completed return records explicit inventory disposition', async ({ page }) => {
+  await authenticate(page);
+  await page.route('**/api/v1/admin/returns?status=requested', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ return_requests: [{ id: 'return-1', order_id: 'order-1', type: 'return', status: 'approved', items: [{ product_id: product.id, qty: 1, reason: 'Damaged' }], created_at: '2026-11-14T10:00:00Z' }] }) }));
+  let completion: any;
+  await page.route('**/api/v1/admin/returns/return-1', async (route) => {
+    completion = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'updated', status: 'completed' }) });
+  });
+  await page.goto('/returns');
+  await page.getByTitle('Mark Completed').click();
+  await page.getByRole('button', { name: 'Complete and restock all listed items' }).click();
+  await expect.poll(() => completion?.status).toBe('completed');
+  expect(completion.restock_items).toEqual([{ product_id: product.id, qty: 1 }]);
 });
 
 test('contact message can be marked resolved', async ({ page }) => {
