@@ -28,13 +28,15 @@ export default function DashboardPage() {
   const [topProducts, setTopProducts] = useState<any[]>([]);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     setLoading(true);
+    setError('');
     Promise.all([
-      getDashboardStats().catch(() => ({ data: {} })),
-      getRevenueData().catch(() => ({ data: {} })),
-      getOrders({ limit: 5 }).catch(() => ({ data: { orders: [] } })),
+      getDashboardStats(),
+      getRevenueData(),
+      getOrders({ limit: 5 }),
     ]).then(([statsRes, revenueRes, ordersRes]) => {
       // Stats from /admin/stats
       const s = statsRes.data || {};
@@ -65,8 +67,9 @@ export default function DashboardPage() {
 
       // Recent orders
       setRecentOrders(ordersRes.data.orders?.slice(0, 5) || []);
-      setLoading(false);
-    });
+    }).catch(() => {
+      setError('Dashboard data could not be loaded. Values are hidden to avoid showing incorrect financial totals.');
+    }).finally(() => setLoading(false));
   }, []);
 
   const statusBadge = (s: string) => {
@@ -87,6 +90,9 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {error && <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</div>}
+
+      {!error && <>
       {/* KPI Cards — real data from /admin/stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         <StatCard title="Total Revenue" value={`₹${(stats.total_revenue / 100).toLocaleString('en-IN')}`} icon={<DollarSign className="w-6 h-6 text-green-600" />} color="bg-green-50" />
@@ -200,6 +206,7 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+      </>}
     </div>
   );
 }

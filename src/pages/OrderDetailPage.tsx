@@ -9,6 +9,7 @@ const badgeMap: Record<string, string> = {
   pending_payment: 'badge-yellow', placed: 'badge-yellow', confirmed: 'badge-blue',
   processing: 'badge-purple', shipped: 'badge-blue', out_for_delivery: 'badge-blue',
   delivered: 'badge-green', cancelled: 'badge-red', expired: 'badge-red',
+  delivery_failed: 'badge-red', rto_in_transit: 'badge-yellow', rto_delivered: 'badge-red',
   refund_pending: 'badge-yellow', refunded: 'badge-green',
 };
 
@@ -69,7 +70,7 @@ export default function OrderDetailPage() {
       const res = await getOrderInvoice(id);
       const blob = new Blob([res.data], { type: 'text/html' });
       const url = URL.createObjectURL(blob);
-      window.open(url, '_blank');
+      window.open(url, '_blank', 'noopener,noreferrer');
     } catch (err: any) {
       toast.error(err.response?.data?.error || 'Failed to load invoice');
     } finally {
@@ -121,7 +122,8 @@ export default function OrderDetailPage() {
     }
   };
 
-  const canShip = order && order.status === 'confirmed' && !order.shipment && !order.shipmozo_order_id;
+  const canShip = order && order.status === 'confirmed' && !order.shipment_id && !order.shipmozo_order_id;
+  const invoiceAvailable = order?.payment_status === 'paid' && !(order?.payment_plan === 'partial' && order?.cod_amount > 0 && !order?.cod_collected);
   const canRefund = order && maxRefundable > 0 && (order.payment_status === 'paid' || order.payment_status === 'refund_pending');
 
   if (loading) {
@@ -358,7 +360,7 @@ export default function OrderDetailPage() {
           <div className="bg-white rounded-xl border p-6 shadow-sm space-y-3">
             <h3 className="font-semibold text-gray-900 mb-3">Actions</h3>
 
-            {order.payment_status === 'paid' && (
+            {invoiceAvailable && (
               <button onClick={handleViewInvoice} disabled={invoiceLoading}
                 className="w-full py-2.5 bg-white border border-gray-200 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 flex items-center justify-center gap-2">
                 {invoiceLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
@@ -373,7 +375,7 @@ export default function OrderDetailPage() {
               </button>
             )}
 
-            {order.shipmozo_order_id && !order.shipment && (
+            {order.shipmozo_order_id && !order.shipment_id && order.shipmozo_push_status !== 'courier_assigned' && order.shipmozo_push_status !== 'cancelled' && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
                 <p className="font-semibold">Awaiting manual courier assignment</p>
                 <p className="mt-1 font-mono text-xs">Shipmozo reference: {order.shipmozo_order_id}</p>
@@ -381,10 +383,10 @@ export default function OrderDetailPage() {
               </div>
             )}
 
-            {order.shipment && (
+            {order.shipment_id && (
               <button disabled
                 className="w-full py-2.5 bg-gray-100 text-gray-500 rounded-lg text-sm font-medium cursor-not-allowed flex items-center justify-center gap-2">
-                <Truck className="w-4 h-4" /> Shipped ({order.shipment.awb})
+                <Truck className="w-4 h-4" /> Courier assigned{order.tracking_id ? ` (${order.tracking_id})` : ''}
               </button>
             )}
 

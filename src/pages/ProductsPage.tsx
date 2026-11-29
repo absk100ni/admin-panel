@@ -101,7 +101,8 @@ export default function ProductsPage() {
     if (file.size > 5 * 1024 * 1024) throw new Error('File must be under 5MB');
     const res = await getPresignedUrl(file.name, file.type);
     const { upload_url, public_url } = res.data;
-    await fetch(upload_url, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+    const uploadResponse = await fetch(upload_url, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+    if (!uploadResponse.ok) throw new Error(`Image upload failed with status ${uploadResponse.status}`);
     return public_url;
   };
 
@@ -320,7 +321,7 @@ export default function ProductsPage() {
       </div>
 
       <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 mb-4 text-xs text-blue-700">
-        <strong>CSV Format:</strong> name, price (paise), category, description, sku, stock, weight, length_cm, width_cm, height_cm, gst_percent, hsn_code, tags (pipe-separated), thumbnail, images (pipe-separated), compare_at_price
+        <strong>CSV Format:</strong> name, price_paise, category, description, sku, stock, weight, length_cm, width_cm, height_cm, gst_percent, hsn_code, tags (pipe-separated), thumbnail, images (pipe-separated), compare_at_price_paise. Prices must be integer paise (₹499.00 = 49900).
       </div>
 
       {showForm && (

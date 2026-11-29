@@ -220,7 +220,8 @@ export default function CategoriesPage() {
     try {
       const res = await getPresignedUrl(file.name, file.type);
       const { upload_url, public_url } = res.data;
-      await fetch(upload_url, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+      const uploadResponse = await fetch(upload_url, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+      if (!uploadResponse.ok) throw new Error(`Image upload failed with status ${uploadResponse.status}`);
       setForm(f => ({ ...f, image: public_url }));
       toast.success('Image uploaded');
     } catch {
