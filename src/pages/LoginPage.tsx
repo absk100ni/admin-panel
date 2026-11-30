@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Zap, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { adminLogin } from '../services/api';
 import { useAuthStore } from '../store/authStore';
+import BrandLogo from '../components/common/BrandLogo';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -37,9 +38,7 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         <div className="bg-white rounded-lg shadow-sm border border-slate-200 border-t-4 border-t-amber-400 p-8">
           <div className="flex items-center justify-center gap-3 mb-8">
-            <div className="w-11 h-11 bg-slate-950 border border-slate-800 rounded-lg flex items-center justify-center">
-              <Zap className="w-6 h-6 text-amber-400" />
-            </div>
+            <BrandLogo className="w-16 h-16 shadow-lg" alt="" eager />
             <div>
               <h1 className="text-xl font-bold text-gray-900">{import.meta.env.VITE_STORE_NAME || 'LucubraElec'}</h1>
               <p className="text-xs text-gray-400">Admin Panel</p>

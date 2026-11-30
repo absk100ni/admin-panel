@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Users, ShoppingBag, Package, TrendingUp, LogOut, Store, Tag, Ticket, FolderTree, RotateCcw, MessageSquare, Star, Activity, ToggleLeft } from 'lucide-react';
+import { LayoutDashboard, Users, ShoppingBag, Package, TrendingUp, LogOut, Tag, Ticket, FolderTree, RotateCcw, MessageSquare, Star, Activity, ToggleLeft } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
+import BrandLogo from './BrandLogo';
 
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -33,9 +34,7 @@ export default function Sidebar() {
     <aside className="w-64 bg-sidebar-bg min-h-screen flex flex-col fixed left-0 top-0 z-40">
       <div className="p-6 border-b border-gray-700">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 bg-primary-500 rounded-lg flex items-center justify-center">
-            <Store className="w-5 h-5 text-white" />
-          </div>
+          <BrandLogo className="w-11 h-11 ring-1 ring-cyan-400/40" alt="" eager />
           <div>
             <h1 className="text-white font-bold text-lg">{import.meta.env.VITE_STORE_NAME || 'LucubraElec'}</h1>
             <p className="text-gray-400 text-[10px]">{admin?.name || 'Admin Panel'}</p>

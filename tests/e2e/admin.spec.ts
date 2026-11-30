@@ -58,10 +58,13 @@ test.beforeEach(async ({ page }) => {
 
 test('admin can sign in and see collected revenue', async ({ page }) => {
   await page.goto('/login');
+  await expect(page.locator('img[src="/lucubra-logo.png"]')).toBeVisible();
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.png');
   await page.getByPlaceholder('admin@example.com').fill('admin@example.com');
   await page.getByPlaceholder('••••••••').fill('correct-password');
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('aside img[src="/lucubra-logo.png"]')).toBeVisible();
   await expect(page.getByText('₹1,299').first()).toBeVisible();
 });
 
