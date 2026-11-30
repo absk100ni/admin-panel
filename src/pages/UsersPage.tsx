@@ -34,22 +34,23 @@ export default function UsersPage() {
         <table className="w-full">
           <thead><tr className="bg-gray-50">
             <th className="table-header">User ID</th><th className="table-header">Phone</th>
-            <th className="table-header">Name</th><th className="table-header">Credits</th>
+            <th className="table-header">Email</th><th className="table-header">Name</th><th className="table-header">Credits</th>
             <th className="table-header">Role</th><th className="table-header">Joined</th>
           </tr></thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6} className="table-cell text-center py-8">
+              <tr><td colSpan={7} className="table-cell text-center py-8">
                 <div className="flex items-center justify-center gap-2 text-gray-400">
                   <Loader2 className="w-4 h-4 animate-spin" /> Loading...
                 </div>
               </td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={6} className="table-cell text-center text-gray-400 py-8">No users found</td></tr>
+              <tr><td colSpan={7} className="table-cell text-center text-gray-400 py-8">No users found</td></tr>
             ) : filtered.map(u => (
               <tr key={u.id} className="hover:bg-gray-50">
                 <td className="table-cell font-mono text-xs">{u.id?.slice(0, 8)}</td>
-                <td className="table-cell font-medium">{u.phone}</td>
+                <td className="table-cell font-medium">{u.phone || '—'}</td>
+                <td className="table-cell text-sm break-all">{u.email || '—'}</td>
                 <td className="table-cell">{u.name || '—'}</td>
                 <td className="table-cell"><span className="flex items-center gap-1"><Sparkles className="w-3 h-3 text-amber-500" />{u.credits ?? 0}</span></td>
                 <td className="table-cell"><span className={`badge ${u.is_admin ? 'badge-purple' : 'badge-gray'}`}>{u.is_admin ? 'Admin' : 'User'}</span></td>

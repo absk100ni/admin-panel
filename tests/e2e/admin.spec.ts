@@ -65,6 +65,15 @@ test('admin can sign in and see collected revenue', async ({ page }) => {
   await expect(page.getByText('₹1,299').first()).toBeVisible();
 });
 
+test('customers table shows email together with phone', async ({ page }) => {
+  await authenticate(page);
+  await page.goto('/users');
+  await expect(page.getByRole('columnheader', { name: 'Phone' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Email' })).toBeVisible();
+  await expect(page.getByText('9999999999')).toBeVisible();
+  await expect(page.getByText('customer@example.com')).toBeVisible();
+});
+
 test('editing zero-stock product preserves zero', async ({ page }) => {
   await authenticate(page);
   let submittedStock: number | undefined;
