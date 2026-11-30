@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
-import toast from 'react-hot-toast';
+import toast from '../utils/toast';
 import { adminLogin } from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import BrandLogo from '../components/common/BrandLogo';

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Truck, Package, MapPin, CreditCard, Clock, ExternalLink, Download, Loader2, FileText, RotateCcw } from 'lucide-react';
-import toast from 'react-hot-toast';
+import toast from '../utils/toast';
 import { openDocumentWindow, showDocument, closeDocumentWindow, documentErrorMessage } from '../utils/openDocument';
 import { getOrderById, pushOrderToShipmozo, getOrderInvoice, getReturns, getRefundEligibility, processRefund, recordCODRefund, reconcileCreditNote, reconcileRefund, getCreditNote } from '../services/api';
 

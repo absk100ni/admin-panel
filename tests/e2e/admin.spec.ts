@@ -68,6 +68,21 @@ test('admin can sign in and see collected revenue', async ({ page }) => {
   await expect(page.getByText('₹1,299').first()).toBeVisible();
 });
 
+test('admin rate limits use a friendly retry message', async ({ page }) => {
+  await page.route('**/api/v1/admin/auth/login', (route) => route.fulfill({
+    status: 429,
+    contentType: 'application/json',
+    headers: { 'Retry-After': '900' },
+    body: JSON.stringify({ error: 'Rate limit exceeded', retry_after_seconds: 900 }),
+  }));
+  await page.goto('/login');
+  await page.getByPlaceholder('admin@example.com').fill('admin@example.com');
+  await page.getByPlaceholder('••••••••').fill('password');
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.getByText("You're doing that a little too quickly. Please wait 15 minutes and try again.")).toBeVisible();
+  await expect(page.getByText('Rate limit exceeded')).toHaveCount(0);
+});
+
 test('customers table shows email together with phone', async ({ page }) => {
   await authenticate(page);
   await page.goto('/users');

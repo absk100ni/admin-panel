@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, RefreshCw, Star, X } from 'lucide-react';
-import toast from 'react-hot-toast';
+import toast from '../utils/toast';
 import { getReviews, setReviewApproval } from '../services/api';
 
 export default function ReviewsPage() {

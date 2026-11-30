@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { RefreshCw, CheckCircle2, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
 import { format } from 'date-fns';
-import toast from 'react-hot-toast';
+import toast from '../utils/toast';
 import { getContactMessages, updateContactMessage } from '../services/api';
 
 const statusTabs = ['open', 'resolved'];

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Search, Plus, Upload, Download, RefreshCw, Trash2, Edit2, Package, Image, X, Loader2, Link2 } from 'lucide-react';
-import toast from 'react-hot-toast';
+import toast from '../utils/toast';
 import api, { getPresignedUrl, getCategoryTree } from '../services/api';
 import type { Category } from '../types/category';
 
