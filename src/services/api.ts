@@ -1,9 +1,10 @@
 import axios from 'axios';
+import { normalizeApiError } from '../utils/errorMessage';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
 const api = axios.create({ baseURL: API_BASE, timeout: 15000, headers: { 'Content-Type': 'application/json' } });
 api.interceptors.request.use((config) => { const token=localStorage.getItem('admin_token'); if(token) config.headers.Authorization=`Bearer ${token}`; return config; });
-api.interceptors.response.use(r=>r,err=>{if(err.response?.status===401){localStorage.removeItem('admin_token');localStorage.removeItem('admin_info');if(window.location.pathname!=='/login')window.location.href='/login';}return Promise.reject(err);});
+api.interceptors.response.use(r=>r,err=>{if(err.response?.status===401&&localStorage.getItem('admin_token')){err.hadAuthToken=true;localStorage.removeItem('admin_token');localStorage.removeItem('admin_info');if(window.location.pathname!=='/login')window.location.href='/login';}return Promise.reject(normalizeApiError(err));});
 
 export const adminLogin=(email:string,password:string)=>api.post('/admin/auth/login',{email,password});
 export const getDashboardStats=()=>api.get('/admin/stats');

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshCw, Check, X, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
-import toast from 'react-hot-toast';
+import toast from '../utils/toast';
 import { getReturns, updateReturn } from '../services/api';
 
 const statusTabs = ['requested', 'approved', 'rejected', 'completed'];

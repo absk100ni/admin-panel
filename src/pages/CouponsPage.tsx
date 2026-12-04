@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Search, Plus, RefreshCw, Trash2, Edit2, ToggleLeft, ToggleRight, X, Loader2, Tag } from 'lucide-react';
-import toast from 'react-hot-toast';
+import toast from '../utils/toast';
 import { getCoupons, createCoupon, updateCoupon, deleteCoupon } from '../services/api';
 
 interface Coupon {

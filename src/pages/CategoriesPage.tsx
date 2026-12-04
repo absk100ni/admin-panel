@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { ChevronRight, ChevronDown, Plus, Edit2, Trash2, FolderTree, Loader2, Image, X } from 'lucide-react';
-import toast from 'react-hot-toast';
+import toast from '../utils/toast';
 import { getCategoryTree, createCategory, updateCategory, deleteCategory, getPresignedUrl } from '../services/api';
 import type { Category, CategoryFormData } from '../types/category';
 

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, RefreshCw, Calendar } from 'lucide-react';
 import { format } from 'date-fns';
-import toast from 'react-hot-toast';
+import toast from '../utils/toast';
 import { getOrders, updateOrderStatus } from '../services/api';
 
 // Admin-initiated transitions. The backend only accepts "cancelled"; every
