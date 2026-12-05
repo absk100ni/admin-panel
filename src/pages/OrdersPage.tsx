@@ -5,29 +5,21 @@ import { format } from 'date-fns';
 import toast from '../utils/toast';
 import { getOrders, updateOrderStatus } from '../services/api';
 
-// Admin-initiated transitions. The backend only accepts "cancelled"; every
-// forward step is owned by payment capture or Shipmozo tracking. Keys must be
-// order statuses (refund_pending/refunded are payment statuses, not order states).
-const STATE_MACHINE: Record<string, string[]> = {
-  pending_payment: ['cancelled'],
-  placed: ['cancelled'],
-  confirmed: ['cancelled'],
-  processing: ['cancelled'],
-  shipped: [],
-  out_for_delivery: [],
-  delivered: [], // terminal (return flow handled separately)
-  cancelled: [], // terminal
-  expired: [], // terminal
-  abandoned: [], // terminal
-  returned: [], // terminal
-  delivery_failed: [],
-  rto_in_transit: [],
-  rto_delivered: [],
+// Admin can only cancel pre-dispatch orders. Payment and Shipmozo own every
+// forward transition; returns/refunds have their own explicit workflows.
+const ADMIN_CANCELLABLE = new Set(['pending_payment', 'placed', 'confirmed', 'processing']);
+const SHIPMOZO_MANAGED = new Set(['shipped', 'out_for_delivery', 'delivery_failed', 'rto_in_transit']);
+const CLOSED_STATUSES = new Set(['delivered', 'cancelled', 'expired', 'abandoned', 'returned', 'rto_delivered']);
+
+const shipmozoCancellationResolved = (order: any) => {
+  if (!order.shipmozo_order_id) return true;
+  const status = String(order.shipmozo_push_status || '').toLowerCase();
+  return status.includes('cancel');
 };
 
 // Must mirror backend order state machine (internal/order/state_machine.go)
 const allStatuses = [
-  'all', 'placed', 'confirmed', 'processing', 'shipped',
+  'all', 'pending_payment', 'placed', 'confirmed', 'processing', 'shipped',
   'out_for_delivery', 'delivered', 'delivery_failed', 'rto_in_transit', 'rto_delivered',
   'cancelled', 'expired', 'abandoned', 'returned',
 ];
@@ -76,17 +68,20 @@ export default function OrdersPage() {
   // Debounced server-side search — matches order number, id, customer name/phone across ALL orders
   useEffect(() => { const t = setTimeout(load, 350); return () => clearTimeout(t); }, [search]);
 
-  // P0-3: Status change with error surfacing as toast
-  const handleStatusChange = async (e: React.ChangeEvent<HTMLSelectElement>, id: string) => {
-    e.stopPropagation();
+  const handleCancelOrder = async (order: any) => {
+    const providerOrder = Boolean(order.shipmozo_order_id && !shipmozoCancellationResolved(order));
+    const prompt = providerOrder
+      ? 'First cancel this order in Shipmozo. Continue only if Shipmozo now shows it as cancelled. Verify and cancel locally?'
+      : `Cancel order ${order.order_number || order.id}? Reserved stock and coupon usage will be released${order.payment_status === 'paid' ? ' and the captured online payment will be sent for refund' : ''}.`;
+    if (!window.confirm(prompt)) return;
     try {
-      await updateOrderStatus(id, e.target.value);
-      toast.success('Status updated');
+      await updateOrderStatus(order.id, 'cancelled');
+      toast.success('Order cancelled');
       load();
     } catch (err: any) {
-      // Surface backend 400 errors as toasts instead of silent failure
-      const msg = err.response?.data?.error || err.response?.data?.message || 'Update failed';
+      const msg = err.response?.data?.error || err.response?.data?.message || 'Order could not be cancelled';
       toast.error(msg);
+      load();
     }
   };
 
@@ -166,8 +161,8 @@ export default function OrdersPage() {
             ) : filtered.length === 0 ? (
               <tr><td colSpan={8} className="table-cell text-center text-gray-400 py-8">No orders found</td></tr>
             ) : filtered.map(o => {
-              // P0-3: Compute allowed next states for this order
-              const allowedTransitions = STATE_MACHINE[o.status] || [];
+              const cancellable = ADMIN_CANCELLABLE.has(o.status);
+              const needsShipmozoVerification = cancellable && Boolean(o.shipmozo_order_id) && !shipmozoCancellationResolved(o);
               return (
                 <tr key={o.id} className="hover:bg-gray-50 cursor-pointer" onClick={() => navigate(`/orders/${o.id}`)}>
                   <td className="table-cell font-mono text-xs">
@@ -184,14 +179,22 @@ export default function OrdersPage() {
                   </td>
                   <td className="table-cell text-xs">{o.created_at ? format(new Date(o.created_at), 'dd MMM yyyy') : ''}</td>
                   <td className="table-cell" onClick={e => e.stopPropagation()}>
-                    {allowedTransitions.length > 0 ? (
-                      <select value={o.status} onChange={e => handleStatusChange(e, o.id)}
-                        className="text-xs border rounded px-2 py-1">
-                        <option value={o.status} disabled>{o.status}</option>
-                        {allowedTransitions.map(s => <option key={s} value={s}>{s}</option>)}
-                      </select>
+                    {cancellable ? (
+                      <div className="flex flex-col items-start gap-1">
+                        <button
+                          onClick={() => handleCancelOrder(o)}
+                          className={`rounded px-2.5 py-1.5 text-xs font-medium ${needsShipmozoVerification ? 'bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100' : 'bg-red-50 text-red-700 border border-red-200 hover:bg-red-100'}`}
+                        >
+                          {needsShipmozoVerification ? 'Verify Shipmozo cancellation' : 'Cancel order'}
+                        </button>
+                        {needsShipmozoVerification && <span className="max-w-40 text-[10px] leading-tight text-gray-500">Cancel in Shipmozo first</span>}
+                      </div>
+                    ) : SHIPMOZO_MANAGED.has(o.status) ? (
+                      <span className="text-xs font-medium text-blue-600">Managed by Shipmozo</span>
+                    ) : CLOSED_STATUSES.has(o.status) ? (
+                      <span className="text-xs text-gray-400 italic">Closed</span>
                     ) : (
-                      <span className="text-xs text-gray-400 italic">Terminal</span>
+                      <span className="text-xs text-gray-400 italic">No action</span>
                     )}
                   </td>
                 </tr>

@@ -149,6 +149,38 @@ test('coupon admin supports create edit status and removal', async ({ page }) =>
   await expect(page.getByText('NEW15')).toHaveCount(0);
 });
 
+test('order actions distinguish local cancellation Shipmozo and closed states', async ({ page }) => {
+  await authenticate(page);
+  const orders = [
+    { id: 'confirmed-1', order_number: 'ORD-CONFIRMED', status: 'confirmed', payment_status: 'paid', payment_plan: 'full', total: 10000, created_at: '2026-12-01T10:00:00Z', items: [{ name: 'Part' }], shipping_address: { name: 'Customer', city: 'Delhi' } },
+    { id: 'processing-1', order_number: 'ORD-SHIPMOZO', status: 'processing', payment_status: 'paid', payment_plan: 'partial', total: 20000, created_at: '2026-12-01T10:00:00Z', items: [{ name: 'Part' }], shipping_address: { name: 'Customer', city: 'Delhi' }, shipmozo_order_id: 'SMZ-1', shipmozo_push_status: 'courier_assigned' },
+    { id: 'shipped-1', order_number: 'ORD-SHIPPED', status: 'shipped', payment_status: 'paid', total: 30000, created_at: '2026-12-01T10:00:00Z', items: [{ name: 'Part' }], shipping_address: { name: 'Customer', city: 'Delhi' } },
+    { id: 'delivered-1', order_number: 'ORD-DELIVERED', status: 'delivered', payment_status: 'paid', total: 40000, created_at: '2026-12-01T10:00:00Z', items: [{ name: 'Part' }], shipping_address: { name: 'Customer', city: 'Delhi' } },
+  ];
+  await page.route('**/api/v1/admin/orders**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ orders, total: orders.length }) }));
+  const updates: Record<string, any> = {};
+  await page.route('**/api/v1/admin/order/*/status', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').slice(-2)[0];
+    updates[id] = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Status updated' }) });
+  });
+  page.on('dialog', (dialog) => dialog.accept());
+
+  await page.goto('/orders');
+  await expect(page.getByRole('button', { name: 'Pending Payment', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cancel order' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Verify Shipmozo cancellation' })).toBeVisible();
+  await expect(page.getByText('Cancel in Shipmozo first')).toBeVisible();
+  await expect(page.getByText('Managed by Shipmozo')).toBeVisible();
+  await expect(page.getByText('Closed')).toBeVisible();
+  await expect(page.getByText('Terminal')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Cancel order' }).click();
+  await expect.poll(() => updates['confirmed-1']?.status).toBe('cancelled');
+  await page.getByRole('button', { name: 'Verify Shipmozo cancellation' }).click();
+  await expect.poll(() => updates['processing-1']?.status).toBe('cancelled');
+});
+
 test('customers table shows email together with phone', async ({ page }) => {
   await authenticate(page);
   await page.goto('/users');
