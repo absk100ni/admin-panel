@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, RefreshCw, Calendar } from 'lucide-react';
 import { format } from 'date-fns';
@@ -19,9 +19,9 @@ const shipmozoCancellationResolved = (order: any) => {
 
 // Must mirror backend order state machine (internal/order/state_machine.go)
 const allStatuses = [
-  'all', 'pending_payment', 'placed', 'confirmed', 'processing', 'shipped',
+  'all', 'pending_payment', 'confirmed', 'processing', 'shipped',
   'out_for_delivery', 'delivered', 'delivery_failed', 'rto_in_transit', 'rto_delivered',
-  'cancelled', 'expired', 'abandoned', 'returned',
+  'cancelled', 'expired', 'abandoned',
 ];
 
 const statusLabels: Record<string, string> = {
@@ -39,6 +39,9 @@ const badgeMap: Record<string, string> = {
 // P0-4: Payment status filter options
 // Real backend payment_status values ('failed' is never set on orders)
 const paymentStatuses = ['all', 'pending', 'paid', 'refund_pending', 'refunded'];
+const paymentStatusLabels: Record<string, string> = {
+  all: 'All Payments', pending: 'Pending', paid: 'Paid', refund_pending: 'Refund Pending', refunded: 'Refunded',
+};
 
 export default function OrdersPage() {
   const navigate = useNavigate();
@@ -49,8 +52,13 @@ export default function OrdersPage() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalOrders, setTotalOrders] = useState(0);
+  const requestSeq = useRef(0);
 
   const load = () => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     getOrders({
       q: search.trim() || undefined,
@@ -58,13 +66,24 @@ export default function OrdersPage() {
       payment_status: paymentFilter === 'all' ? undefined : paymentFilter,
       from: dateFrom || undefined,
       to: dateTo || undefined,
+      page,
+      limit: 25,
     })
-      .then(r => setOrders(r.data.orders || []))
-      .catch(() => toast.error('Failed to load orders'))
-      .finally(() => setLoading(false));
+      .then(r => {
+        if (seq !== requestSeq.current) return;
+        setOrders(r.data.orders || []);
+        setTotalPages(Math.max(1, r.data.total_pages || 1));
+        setTotalOrders(r.data.total || 0);
+      })
+      .catch(() => {
+        if (seq === requestSeq.current) toast.error('Orders could not be loaded. Please try again.');
+      })
+      .finally(() => {
+        if (seq === requestSeq.current) setLoading(false);
+      });
   };
 
-  useEffect(() => { load(); }, [filter, paymentFilter, dateFrom, dateTo]);
+  useEffect(() => { load(); }, [filter, paymentFilter, dateFrom, dateTo, page]);
   // Debounced server-side search — matches order number, id, customer name/phone across ALL orders
   useEffect(() => { const t = setTimeout(load, 350); return () => clearTimeout(t); }, [search]);
 
@@ -91,7 +110,7 @@ export default function OrdersPage() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Orders</h1>
-        <button onClick={load} className="flex items-center gap-2 px-3 py-2 bg-white border rounded-lg text-sm hover:bg-gray-50">
+        <button onClick={load} aria-label="Refresh orders" className="flex items-center gap-2 px-3 py-2 bg-white border rounded-lg text-sm hover:bg-gray-50">
           <RefreshCw className="w-4 h-4" /> Refresh
         </button>
       </div>
@@ -99,28 +118,28 @@ export default function OrdersPage() {
       <div className="flex gap-3 mb-4 flex-wrap items-end">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input className="w-full pl-10 pr-4 py-2 border rounded-lg text-sm" placeholder="Search orders..."
-            value={search} onChange={e => setSearch(e.target.value)} />
+          <input aria-label="Search orders" className="w-full pl-10 pr-4 py-2 border rounded-lg text-sm" placeholder="Search orders..."
+            value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
         </div>
         {/* P0-4: Payment status filter */}
         <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1">Payment Status</label>
-          <select className="border rounded-lg px-3 py-2 text-sm" value={paymentFilter}
-            onChange={e => setPaymentFilter(e.target.value)}>
+          <label htmlFor="order-payment-filter" className="block text-xs font-medium text-gray-500 mb-1">Payment Status</label>
+          <select id="order-payment-filter" className="border rounded-lg px-3 py-2 text-sm" value={paymentFilter}
+            onChange={e => { setPaymentFilter(e.target.value); setPage(1); }}>
             {paymentStatuses.map(s => (
-              <option key={s} value={s}>{s === 'all' ? 'All Payments' : s}</option>
+              <option key={s} value={s}>{paymentStatusLabels[s]}</option>
             ))}
           </select>
         </div>
         <div className="flex items-center gap-2">
           <Calendar className="w-4 h-4 text-gray-400" />
-          <input type="date" className="border rounded-lg px-3 py-2 text-sm" value={dateFrom}
-            onChange={e => setDateFrom(e.target.value)} />
+          <input type="date" aria-label="Orders from date" className="border rounded-lg px-3 py-2 text-sm" value={dateFrom}
+            onChange={e => { setDateFrom(e.target.value); setPage(1); }} />
           <span className="text-gray-400 text-sm">to</span>
-          <input type="date" className="border rounded-lg px-3 py-2 text-sm" value={dateTo}
-            onChange={e => setDateTo(e.target.value)} />
+          <input type="date" aria-label="Orders to date" className="border rounded-lg px-3 py-2 text-sm" value={dateTo}
+            onChange={e => { setDateTo(e.target.value); setPage(1); }} />
           {(dateFrom || dateTo) && (
-            <button onClick={() => { setDateFrom(''); setDateTo(''); }}
+            <button onClick={() => { setDateFrom(''); setDateTo(''); setPage(1); }}
               className="text-xs text-red-500 hover:underline">Clear</button>
           )}
         </div>
@@ -129,7 +148,7 @@ export default function OrdersPage() {
       {/* P0-4: Order status filter tabs including pending_payment and expired */}
       <div className="flex gap-1 mb-6 flex-wrap">
         {allStatuses.map(s => (
-          <button key={s} onClick={() => setFilter(s)}
+          <button key={s} onClick={() => { setFilter(s); setPage(1); }} aria-pressed={filter === s}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize ${filter === s ? 'bg-primary-600 text-white' : 'bg-white border text-gray-600 hover:bg-gray-50'}`}>
             {statusLabels[s] || s}
           </button>
@@ -203,6 +222,19 @@ export default function OrdersPage() {
           </tbody>
         </table>
       </div>
+
+      {totalOrders > 0 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600">
+          <span>Showing {(page - 1) * 25 + 1}–{Math.min(page * 25, totalOrders)} of {totalOrders} orders</span>
+          <div className="flex items-center gap-2">
+            <button onClick={() => setPage(current => Math.max(1, current - 1))} disabled={page <= 1}
+              className="rounded-lg border bg-white px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Previous</button>
+            <span>Page {page} of {totalPages}</span>
+            <button onClick={() => setPage(current => Math.min(totalPages, current + 1))} disabled={page >= totalPages}
+              className="rounded-lg border bg-white px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Next</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

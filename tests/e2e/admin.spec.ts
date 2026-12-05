@@ -181,6 +181,37 @@ test('order actions distinguish local cancellation Shipmozo and closed states', 
   await expect.poll(() => updates['processing-1']?.status).toBe('cancelled');
 });
 
+test('order filters map to backend queries and expose all pages', async ({ page }) => {
+  await authenticate(page);
+  const requests: URL[] = [];
+  const order = { id: 'order-1', order_number: 'ORD-123', status: 'confirmed', payment_status: 'paid', total: 10000, created_at: '2026-12-05T10:00:00Z', items: [{ name: 'Part' }], shipping_address: { name: 'Customer', city: 'Delhi' } };
+  await page.route('**/api/v1/admin/orders**', (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url);
+    const currentPage = Number(url.searchParams.get('page') || '1');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ orders: [order], total: 30, page: currentPage, total_pages: 2 }) });
+  });
+
+  await page.goto('/orders');
+  await expect(page.getByRole('button', { name: 'Placed', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Returned', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Pending Payment', exact: true }).click();
+  await expect.poll(() => requests.some(url => url.searchParams.get('status') === 'pending_payment')).toBe(true);
+
+  await page.getByLabel('Payment Status').selectOption('refund_pending');
+  await expect.poll(() => requests.some(url => url.searchParams.get('payment_status') === 'refund_pending')).toBe(true);
+  await page.getByLabel('Orders from date').fill('2026-12-01');
+  await page.getByLabel('Orders to date').fill('2026-12-05');
+  await expect.poll(() => requests.some(url => url.searchParams.get('from') === '2026-12-01' && url.searchParams.get('to') === '2026-12-05')).toBe(true);
+
+  await page.getByLabel('Search orders').fill('ORD 123');
+  await expect.poll(() => requests.some(url => url.searchParams.get('q') === 'ORD 123')).toBe(true);
+  await expect(page.getByText('Showing 1–25 of 30 orders')).toBeVisible();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => requests.some(url => url.searchParams.get('page') === '2')).toBe(true);
+  await expect(page.getByText('Page 2 of 2')).toBeVisible();
+});
+
 test('customers table shows email together with phone', async ({ page }) => {
   await authenticate(page);
   await page.goto('/users');
