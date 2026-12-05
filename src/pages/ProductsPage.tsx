@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Search, Plus, Upload, Download, RefreshCw, Trash2, Edit2, Package, Image, X, Loader2, Link2 } from 'lucide-react';
+import { Search, Plus, Upload, Download, RefreshCw, Edit2, Package, Image, X, Loader2, Link2, Eye, EyeOff } from 'lucide-react';
 import toast from '../utils/toast';
 import api, { getPresignedUrl, getCategoryTree } from '../services/api';
 import type { Category } from '../types/category';
@@ -23,6 +23,11 @@ export default function ProductsPage() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [categoryTree, setCategoryTree] = useState<Category[]>([]);
   const [saving, setSaving] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalProducts, setTotalProducts] = useState(0);
+  const requestSeq = useRef(0);
+  const searchReady = useRef(false);
   // Product options (variants). Rows are edited in rupees and converted to paise
   // on save; the id is preserved on edit so existing cart/order lines keep matching.
   type VariantRow = { id: string; name: string; value: string; price: string; stock: string };
@@ -32,17 +37,34 @@ export default function ProductsPage() {
   const multiImgRef = useRef<HTMLInputElement>(null);
 
   const load = () => {
+    const seq = ++requestSeq.current;
     setLoading(true);
-    api.get('/admin/products', { params: { search, limit: 500 } })
-      .then(r => setProducts(r.data.products || []))
-      .catch((err: any) => {
-        setProducts([]);
-        toast.error(err.response?.data?.error || 'Failed to load the complete catalog');
+    api.get('/admin/products', { params: { search: search.trim() || undefined, page, limit: 25 } })
+      .then(r => {
+        if (seq !== requestSeq.current) return;
+        setProducts(r.data.products || []);
+        setTotalProducts(r.data.total || 0);
+        setTotalPages(Math.max(1, r.data.total_pages || 1));
       })
-      .finally(() => setLoading(false));
+      .catch((err: any) => {
+        if (seq !== requestSeq.current) return;
+        setProducts([]);
+        toast.error(err.response?.data?.error || 'The catalog could not be loaded');
+      })
+      .finally(() => {
+        if (seq === requestSeq.current) setLoading(false);
+      });
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [page]);
+  useEffect(() => {
+    if (!searchReady.current) {
+      searchReady.current = true;
+      return;
+    }
+    const timer = window.setTimeout(load, 350);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     getCategoryTree()
@@ -167,6 +189,7 @@ export default function ProductsPage() {
   // --- VALIDATION (P0-2a): reject negative/zero price, negative stock, sane parsing ---
   const validateForm = (): string | null => {
     if (!form.name.trim()) return 'Product name is required';
+    if (!form.category) return 'Select an active category';
     const price = parseFloat(form.price);
     if (!form.price || isNaN(price) || price <= 0) return 'Price must be a positive number';
     if (form.compare_at_price) {
@@ -322,13 +345,18 @@ export default function ProductsPage() {
   const updateVariant = (index: number, patch: Partial<VariantRow>) => setVariants(variants.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const removeVariant = (index: number) => setVariants(variants.filter((_, i) => i !== index));
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Delete this product?')) return;
-    try { await api.delete(`/admin/products/${id}`); toast.success('Product hidden from the storefront'); load(); }
-    catch (err: any) { toast.error(err.response?.data?.error || 'Product could not be deleted'); }
+  const handleVisibility = async (product: any) => {
+    if (product.is_active && !confirm(`Hide "${product.name}" from the storefront? Existing orders will not be changed.`)) return;
+    try {
+      await api.put(`/admin/products/${product.id}`, { is_active: !product.is_active, version: product.version ?? 0 });
+      toast.success(product.is_active ? 'Product hidden from the storefront' : 'Product restored to the storefront');
+      load();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Product visibility could not be updated');
+    }
   };
 
-  const filtered = products.filter(p => !search || p.name?.toLowerCase().includes(search.toLowerCase()));
+  const filtered = products;
 
   return (
     <div>
@@ -346,7 +374,7 @@ export default function ProductsPage() {
           <button onClick={openCreate} className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700">
             <Plus className="w-4 h-4" /> Add Product
           </button>
-          <button onClick={load} className="flex items-center gap-1.5 px-3 py-2 bg-white border rounded-lg text-sm hover:bg-gray-50">
+          <button onClick={load} aria-label="Refresh products" className="flex items-center gap-1.5 px-3 py-2 bg-white border rounded-lg text-sm hover:bg-gray-50">
             <RefreshCw className="w-4 h-4" />
           </button>
         </div>
@@ -403,7 +431,7 @@ export default function ProductsPage() {
                   <label className="block text-xs font-medium text-gray-600 mb-1">Advance %</label>
                   <input className="w-full border rounded-lg px-3 py-2 text-sm" placeholder="Default 20%" type="number" min="0" max="100"
                     value={form.advance_percent} onChange={e => setForm({...form, advance_percent: e.target.value})} />
-                  <p className="text-[10px] text-gray-400 mt-0.5">Customer pays this % online, rest on delivery</p>
+                  <p className="text-[10px] text-gray-400 mt-0.5">Online payment uses the higher of this percentage or the shipping charge</p>
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-3">
@@ -530,8 +558,8 @@ export default function ProductsPage() {
 
       <div className="relative max-w-sm mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-        <input className="w-full pl-10 pr-4 py-2 border rounded-lg text-sm" placeholder="Search products..."
-          value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => e.key === 'Enter' && load()} />
+        <input aria-label="Search products" className="w-full pl-10 pr-4 py-2 border rounded-lg text-sm" placeholder="Search products..."
+          value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
       </div>
 
       <div className="bg-white rounded-xl border shadow-sm overflow-x-auto">
@@ -577,8 +605,8 @@ export default function ProductsPage() {
                       className="p-1 text-gray-400 hover:text-violet-600" title="Copy public product link (for reels/videos)">
                       <Link2 className="w-4 h-4" />
                     </button>
-                    <button onClick={() => handleDelete(p.id)} className="p-1 text-red-400 hover:text-red-600" title="Delete product">
-                      <Trash2 className="w-4 h-4" />
+                    <button onClick={() => handleVisibility(p)} className={`p-1 ${p.is_active ? 'text-red-400 hover:text-red-600' : 'text-green-500 hover:text-green-700'}`} title={p.is_active ? 'Hide product from storefront' : 'Restore product to storefront'} aria-label={p.is_active ? `Hide ${p.name}` : `Restore ${p.name}`}>
+                      {p.is_active ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </td>
@@ -588,7 +616,16 @@ export default function ProductsPage() {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-gray-400 mt-4">{products.length} products total</p>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-gray-500">
+        <span>Showing {totalProducts === 0 ? 0 : (page - 1) * 25 + 1}–{Math.min(page * 25, totalProducts)} of {totalProducts} products</span>
+        {totalPages > 1 && (
+          <div className="flex items-center gap-2 text-sm">
+            <button onClick={() => setPage(current => Math.max(1, current - 1))} disabled={page <= 1} className="rounded-lg border bg-white px-3 py-1.5 disabled:opacity-40">Previous</button>
+            <span>Page {page} of {totalPages}</span>
+            <button onClick={() => setPage(current => Math.min(totalPages, current + 1))} disabled={page >= totalPages} className="rounded-lg border bg-white px-3 py-1.5 disabled:opacity-40">Next</button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

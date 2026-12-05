@@ -8,23 +8,30 @@ export default function ReviewsPage() {
   const [filter, setFilter] = useState<'pending' | 'approved'>('pending');
   const [loading, setLoading] = useState(true);
   const [workingId, setWorkingId] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalReviews, setTotalReviews] = useState(0);
 
   const load = () => {
     setLoading(true);
-    getReviews(filter === 'approved')
-      .then((response) => setReviews(response.data.reviews || []))
-      .catch(() => toast.error('Failed to load reviews'))
+    getReviews(filter === 'approved', page, 25)
+      .then((response) => {
+        setReviews(response.data.reviews || []);
+        setTotalPages(Math.max(1, response.data.total_pages || 1));
+        setTotalReviews(response.data.total || 0);
+      })
+      .catch(() => toast.error('Reviews could not be loaded. Please try again.'))
       .finally(() => setLoading(false));
   };
 
-  useEffect(load, [filter]);
+  useEffect(load, [filter, page]);
 
   const update = async (id: string, approved: boolean) => {
     setWorkingId(id);
     try {
       await setReviewApproval(id, approved);
       toast.success(approved ? 'Review published' : 'Review hidden');
-      setReviews((current) => current.filter((review) => review.id !== id));
+      load();
     } catch (error: any) {
       toast.error(error.response?.data?.error || 'Review update failed');
     } finally {
@@ -36,11 +43,11 @@ export default function ReviewsPage() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <div><h1 className="text-2xl font-bold text-gray-900">Product Reviews</h1><p className="text-sm text-gray-500 mt-1">Only approved reviews appear on the storefront.</p></div>
-        <button onClick={load} className="flex items-center gap-2 px-3 py-2 bg-white border rounded-lg text-sm hover:bg-gray-50"><RefreshCw className="w-4 h-4" /> Refresh</button>
+        <button onClick={load} aria-label="Refresh reviews" className="flex items-center gap-2 px-3 py-2 bg-white border rounded-lg text-sm hover:bg-gray-50"><RefreshCw className="w-4 h-4" /> Refresh</button>
       </div>
       <div className="flex gap-2 mb-5">
-        <button onClick={() => setFilter('pending')} className={`px-3 py-2 rounded-lg text-sm font-medium ${filter === 'pending' ? 'bg-primary-600 text-white' : 'bg-white border'}`}>Pending</button>
-        <button onClick={() => setFilter('approved')} className={`px-3 py-2 rounded-lg text-sm font-medium ${filter === 'approved' ? 'bg-primary-600 text-white' : 'bg-white border'}`}>Published</button>
+        <button onClick={() => { setFilter('pending'); setPage(1); }} aria-pressed={filter === 'pending'} className={`px-3 py-2 rounded-lg text-sm font-medium ${filter === 'pending' ? 'bg-primary-600 text-white' : 'bg-white border'}`}>Pending</button>
+        <button onClick={() => { setFilter('approved'); setPage(1); }} aria-pressed={filter === 'approved'} className={`px-3 py-2 rounded-lg text-sm font-medium ${filter === 'approved' ? 'bg-primary-600 text-white' : 'bg-white border'}`}>Published</button>
       </div>
       <div className="space-y-3">
         {loading && <div className="bg-white border rounded-xl p-8 text-center text-sm text-gray-500">Loading reviews...</div>}
@@ -54,7 +61,7 @@ export default function ReviewsPage() {
                 </div>
                 <p className="font-semibold text-gray-900 mt-2">{review.title || 'Customer review'}</p>
                 <p className="text-sm text-gray-700 mt-1 whitespace-pre-wrap">{review.comment || 'No written comment.'}</p>
-                <p className="text-xs text-gray-500 mt-3">{review.user_name || 'Customer'} · Product {review.product_id}{review.is_verified ? ' · Verified purchase' : ''}</p>
+                <p className="text-xs text-gray-500 mt-3">{review.user_name || 'Customer'} · {review.product_name || `Product ${review.product_id}`}{review.is_verified ? ' · Verified purchase' : ''}</p>
               </div>
               <div className="flex gap-2 shrink-0">
                 {filter === 'pending' && <button onClick={() => update(review.id, true)} disabled={workingId === review.id} className="px-3 py-2 bg-green-600 text-white rounded-lg text-sm inline-flex items-center gap-1"><Check className="w-4 h-4" /> Publish</button>}
@@ -64,6 +71,16 @@ export default function ReviewsPage() {
           </article>
         ))}
       </div>
+      {totalReviews > 0 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600">
+          <span>Showing {(page - 1) * 25 + 1}–{Math.min(page * 25, totalReviews)} of {totalReviews} reviews</span>
+          <div className="flex items-center gap-2">
+            <button onClick={() => setPage(current => Math.max(1, current - 1))} disabled={page <= 1} className="rounded-lg border bg-white px-3 py-1.5 disabled:opacity-40">Previous</button>
+            <span>Page {page} of {totalPages}</span>
+            <button onClick={() => setPage(current => Math.min(totalPages, current + 1))} disabled={page >= totalPages} className="rounded-lg border bg-white px-3 py-1.5 disabled:opacity-40">Next</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

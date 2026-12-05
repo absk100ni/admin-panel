@@ -8,6 +8,7 @@ const product = {
 };
 
 async function mockAdminApi(page: Page) {
+  let reviewApproved = false;
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -17,23 +18,31 @@ async function mockAdminApi(page: Page) {
 
     if (path === '/admin/auth/login' && method === 'POST') return json({ token: 'admin-token', admin: { email: 'admin@example.com', name: 'Store Admin' } });
     if (path === '/admin/stats') return json({ total_users: 3, total_orders: 2, total_products: 1, total_revenue: 129900 });
-    if (path === '/admin/analytics/revenue') return json({ total_revenue: 129900, total_paid_orders: 1, avg_order_value: 129900, daily_revenue: [{ date: '2026-11-14', revenue: 129900, orders: 1 }], status_breakdown: { confirmed: 1 }, payment_breakdown: { paid: 1 }, top_products: [{ name: product.name, quantity: 1 }] });
+    if (path === '/admin/analytics/revenue') return json({ total_revenue: 129900, total_paid_orders: 1, total_items_sold: 2, avg_order_value: 129900, daily_revenue: [{ date: '2026-11-14', revenue: 129900, orders: 1 }], status_breakdown: { confirmed: 1 }, payment_breakdown: { paid: 1 }, top_products: [{ name: product.name, quantity: 2 }] });
     if (path === '/admin/products' && method === 'GET') return json({ products: [product], total: 1, page: 1, total_pages: 1 });
+    if (path === '/admin/inventory' && method === 'GET') return json({ products: [product], total: 1, page: 1, total_pages: 1, summary: { active_products: 1, total_units: 0, low_stock: 0, out_of_stock: 1 }, low_stock_products: [] });
     if (path === '/admin/products/product-1' && method === 'PUT') return json({ message: 'Product updated' });
     if (path === '/admin/products/export-csv' && method === 'GET') return route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'Content-Disposition': 'attachment; filename=products.csv' }, body: 'name,stock\n20W LED Work Light,0\n' });
-    if (path === '/categories/tree') return json({ categories: [{ id: 'cat-1', name: 'Lighting', slug: 'lighting', level: 1, is_active: true, children: [] }] });
+    if (path === '/categories/tree' || path === '/admin/categories/tree') return json({ categories: [{ id: 'cat-1', name: 'Lighting', slug: 'lighting', level: 1, sort_order: 0, is_active: true, children: [] }] });
     if (path === '/admin/orders' && method === 'GET') return json({ orders: [{ id: 'order-1', order_number: 'ORD-20001', status: 'confirmed', payment_status: 'paid', payment_plan: 'full', total: 129900, advance_amount: 129900, cod_amount: 0, refund_amount: 0, created_at: '2026-11-14T10:00:00Z', items: [{ product_id: product.id, name: product.name, quantity: 1, price: product.price }], shipping_address: { name: 'A Customer', phone: '9999999999', line1: '10 Market Road', city: 'Faridabad', state: 'Haryana', pincode: '121003' } }], total: 1 });
     if (path === '/admin/orders/order-1' && method === 'GET') return json({ id: 'order-1', order_number: 'ORD-20001', status: 'confirmed', payment_status: 'paid', payment_plan: 'full', payment_id: 'pay_1', total: 129900, advance_amount: 129900, cod_amount: 0, refund_amount: 0, created_at: '2026-11-14T10:00:00Z', items: [{ product_id: product.id, name: product.name, quantity: 1, price: product.price }], shipping_address: { name: 'A Customer', phone: '9999999999', line1: '10 Market Road', city: 'Faridabad', state: 'Haryana', pincode: '121003' } });
     if (path === '/admin/orders/order-1/refund-eligibility' && method === 'GET') return json({ eligible: true, reason: 'cancelled order', online_refundable: 129900, cod_refundable: 0, invoice_required: false });
     if (path === '/admin/orders/order-1/refund' && method === 'POST') return json({ message: 'Refund processed', refund_id: 'rfnd_1', refund_amount: 129900 });
     if (path === '/admin/orders/order-1/push-shipmozo' && method === 'POST') return json({ status: 'awaiting_courier', provider_order_id: 'SMZ-1', message: 'Order pushed to Shipmozo' }, 201);
-    if (path === '/admin/reviews' && method === 'GET') return json({ reviews: [{ id: 'review-1', product_id: product.id, user_name: 'A Customer', rating: 4, comment: 'Useful on site', is_verified: true, is_approved: false }] });
-    if (path === '/admin/reviews/review-1/approve' && method === 'PUT') return json({ message: 'Review approval updated' });
+    if (path === '/admin/reviews' && method === 'GET') {
+      const requestedApproved = url.searchParams.get('approved') === 'true';
+      const reviews = requestedApproved === reviewApproved ? [{ id: 'review-1', product_id: product.id, product_name: product.name, user_name: 'A Customer', rating: 4, comment: 'Useful on site', is_verified: true, is_approved: reviewApproved }] : [];
+      return json({ reviews, total: reviews.length, page: 1, total_pages: 1 });
+    }
+    if (path === '/admin/reviews/review-1/approve' && method === 'PUT') {
+      reviewApproved = request.postDataJSON().is_approved;
+      return json({ message: 'Review approval updated' });
+    }
     if (path === '/admin/returns' && method === 'GET') return json({ return_requests: [{ id: 'return-1', order_id: 'order-1', user_id: 'user-1', type: 'return', status: 'requested', comment: 'Damaged', items: [{ product_id: product.id, qty: 1, reason: 'Damaged' }], created_at: '2026-11-14T10:00:00Z' }] });
     if (path === '/admin/returns/return-1' && method === 'PUT') return json({ message: 'Return request updated', status: 'approved' });
-    if (path === '/admin/contact-messages' && method === 'GET') return json({ contact_messages: [{ id: 'message-1', name: 'A Customer', email: 'customer@example.com', phone: '', subject: 'Product question', message: 'Does this include a cable?', status: 'open', created_at: '2026-11-14T10:00:00Z' }] });
+    if (path === '/admin/contact-messages' && method === 'GET') return json({ contact_messages: [{ id: 'message-1', name: 'A Customer', email: 'customer@example.com', phone: '', subject: 'Product question', message: 'Does this include a cable?', status: 'open', created_at: '2026-11-14T10:00:00Z' }], total: 1, page: 1, total_pages: 1 });
     if (path === '/admin/contact-messages/message-1' && method === 'PUT') return json({ message: 'Contact message updated', status: 'resolved' });
-    if (path === '/admin/users' && method === 'GET') return json({ users: [{ id: 'user-1', name: 'A Customer', email: 'customer@example.com', phone: '9999999999', created_at: '2026-11-14T10:00:00Z' }] });
+    if (path === '/admin/users' && method === 'GET') return json({ users: [{ id: 'user-1', name: 'A Customer', email: 'customer@example.com', phone: '9999999999', created_at: '2026-11-14T10:00:00Z' }], total: 1, page: 1, total_pages: 1 });
     if (path === '/admin/feature-flags' && method === 'GET') return json({ flags: { website_maintenance: false } });
     if (path === '/admin/feature-flags/website_maintenance' && method === 'PUT') return json({ key: 'website_maintenance', enabled: request.postDataJSON().enabled });
     if (path === '/admin/feature-flags' && method === 'POST') return json({ key: request.postDataJSON().key, enabled: false }, 201);
@@ -66,6 +75,7 @@ test('admin can sign in and see collected revenue', async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('aside img[src="/lucubra-logo.png"]')).toBeVisible();
   await expect(page.getByText('₹1,299').first()).toBeVisible();
+  await expect(page.getByText('ORD-20001')).toBeVisible();
 });
 
 test('admin rate limits use a friendly retry message', async ({ page }) => {
@@ -212,13 +222,65 @@ test('order filters map to backend queries and expose all pages', async ({ page 
   await expect(page.getByText('Page 2 of 2')).toBeVisible();
 });
 
-test('customers table shows email together with phone', async ({ page }) => {
+test('customers use server search pagination and supported fields only', async ({ page }) => {
   await authenticate(page);
+  const requests: URL[] = [];
+  await page.route('**/api/v1/admin/users**', (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url);
+    const currentPage = Number(url.searchParams.get('page') || '1');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      users: [{ id: `user-${currentPage}`, name: 'A Customer', email: 'customer@example.com', phone: '9999999999', created_at: '2026-11-14T10:00:00Z' }],
+      total: 30, page: currentPage, total_pages: 2,
+    }) });
+  });
+
   await page.goto('/users');
   await expect(page.getByRole('columnheader', { name: 'Phone' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Email' })).toBeVisible();
-  await expect(page.getByText('9999999999')).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Credits' })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: 'Role' })).toHaveCount(0);
+  await expect(page.getByText('Showing 1–25 of 30 customers')).toBeVisible();
+
+  await page.getByLabel('Search customers').fill('customer@example.com');
+  await expect.poll(() => requests.some((url) => url.searchParams.get('q') === 'customer@example.com')).toBe(true);
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => requests.some((url) => url.searchParams.get('page') === '2')).toBe(true);
+});
+
+test('customer loading failures clear stale customer data', async ({ page }) => {
+  await authenticate(page);
+  await page.goto('/users');
   await expect(page.getByText('customer@example.com')).toBeVisible();
+  await page.route('**/api/v1/admin/users**', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'database failed' }) }));
+  await page.getByLabel('Search customers').fill('broken');
+  await expect(page.getByText(/check Operations/i)).toBeVisible();
+  await expect(page.getByText('customer@example.com')).toHaveCount(0);
+});
+
+test('inventory uses global summary server search and pagination', async ({ page }) => {
+  await authenticate(page);
+  const requests: URL[] = [];
+  await page.route('**/api/v1/admin/inventory**', (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url);
+    const currentPage = Number(url.searchParams.get('page') || '1');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      products: [{ ...product, stock: 3 }], total: 30, page: currentPage, total_pages: 2,
+      summary: { active_products: 50, total_units: 1000, low_stock: 4, out_of_stock: 2 },
+      low_stock_products: [{ id: product.id, name: product.name, stock: 3 }],
+    }) });
+  });
+
+  await page.goto('/inventory');
+  await expect(page.getByText('50', { exact: true })).toBeVisible();
+  await expect(page.getByText('1,000', { exact: true })).toBeVisible();
+  await expect(page.getByText('3 units left')).toBeVisible();
+  await expect(page.getByText('Showing 1–25 of 30 products')).toBeVisible();
+  await page.getByLabel('Search inventory').fill('WORK-20W');
+  await expect.poll(() => requests.some((url) => url.searchParams.get('search') === 'WORK-20W')).toBe(true);
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => requests.some((url) => url.searchParams.get('page') === '2')).toBe(true);
 });
 
 test('editing zero-stock product preserves zero', async ({ page }) => {
@@ -232,6 +294,125 @@ test('editing zero-stock product preserves zero', async ({ page }) => {
   await page.getByTitle('Edit product').click();
   await page.getByRole('button', { name: 'Update Product' }).click();
   await expect.poll(() => submittedStock).toBe(0);
+});
+
+test('product admin searches paginates and restores inactive products', async ({ page }) => {
+  await authenticate(page);
+  const requests: URL[] = [];
+  const inactiveProduct = { ...product, id: 'inactive-1', name: 'Inactive Mouse', slug: 'inactive-mouse', is_active: false, version: 1, category: 'lighting' };
+  let visibilityPayload: any;
+  await page.route('**/api/v1/admin/products**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === 'PUT') {
+      visibilityPayload = request.postDataJSON();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Product updated' }) });
+    }
+    requests.push(url);
+    const currentPage = Number(url.searchParams.get('page') || '1');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ products: [inactiveProduct], total: 30, page: currentPage, total_pages: 2 }) });
+  });
+
+  await page.goto('/products');
+  await expect(page.getByText('Showing 1–25 of 30 products')).toBeVisible();
+  await page.getByLabel('Search products').fill('Mouse');
+  await expect.poll(() => requests.some(url => url.searchParams.get('search') === 'Mouse')).toBe(true);
+  await page.getByRole('button', { name: 'Restore Inactive Mouse' }).click();
+  await expect.poll(() => visibilityPayload?.is_active).toBe(true);
+  expect(visibilityPayload.version).toBe(1);
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => requests.some(url => url.searchParams.get('page') === '2')).toBe(true);
+
+  await page.getByRole('button', { name: 'Add Product' }).click();
+  await page.getByPlaceholder('e.g., iPhone 15 Pro Max').fill('No Category Product');
+  await page.getByRole('button', { name: 'Create Product' }).click();
+  await expect(page.getByText('Select an active category')).toBeVisible();
+});
+
+test('category admin preserves inactive nodes and hierarchy-safe actions', async ({ page }) => {
+  await authenticate(page);
+  let categories: any[] = [
+    { id: 'root-1', name: 'Lighting', slug: 'lighting', level: 1, parent_id: null, sort_order: 0, is_active: true, children: [] },
+    { id: 'inactive-1', name: 'Archived', slug: 'archived', level: 1, parent_id: null, sort_order: 1, is_active: false, children: [] },
+  ];
+  let updatePayload: any;
+  let createPayload: any;
+  await page.route('**/api/v1/admin/categories**', async (route) => {
+    const request = route.request();
+    const method = request.method();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (method === 'GET') return json({ categories });
+    if (method === 'PUT') {
+      updatePayload = request.postDataJSON();
+      categories = categories.map(category => category.id === 'inactive-1' ? { ...category, ...updatePayload } : category);
+      return json({ message: 'Category updated' });
+    }
+    if (method === 'POST') {
+      createPayload = request.postDataJSON();
+      return json({ ...createPayload, id: 'new-category', level: 1, children: [] }, 201);
+    }
+    if (method === 'DELETE' && path.endsWith('/root-1')) return json({ error: 'Move or deactivate the products in this category before deleting it' }, 409);
+    return json({ error: 'Unhandled category request' }, 404);
+  });
+
+  await page.goto('/categories');
+  await expect(page.getByText('Inactive')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Archived' }).click();
+  await expect(page.getByLabel('Slug (auto-generated)')).toBeDisabled();
+  await page.getByText('Active', { exact: true }).last().click();
+  await expect(page.getByLabel('Active')).toBeChecked();
+  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await expect.poll(() => updatePayload?.is_active).toBe(true);
+
+  await page.getByRole('button', { name: 'Add Category' }).click();
+  await page.getByLabel('Name *').fill('Hidden New Category');
+  await page.getByText('Active', { exact: true }).last().click();
+  await expect(page.getByLabel('Active')).not.toBeChecked();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect.poll(() => createPayload?.is_active).toBe(false);
+
+  page.on('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Hide Lighting' }).click();
+  await expect(page.getByText('Move or deactivate the products in this category before deleting it')).toBeVisible();
+});
+
+test('returns and reviews use enriched paginated admin contracts', async ({ page }) => {
+  await authenticate(page);
+  const returnRequests: URL[] = [];
+  const reviewRequests: URL[] = [];
+  await page.route('**/api/v1/admin/returns**', (route) => {
+    const url = new URL(route.request().url());
+    returnRequests.push(url);
+    const currentPage = Number(url.searchParams.get('page') || '1');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      return_requests: [{ id: 'return-1', order_id: 'order-1', order_number: 'ORD-20001', customer_name: 'A Customer', items_summary: '20W LED Work Light × 1', type: 'return', status: 'requested', items: [{ product_id: product.id, qty: 1, reason: 'Damaged' }], created_at: '2026-11-14T10:00:00Z' }],
+      total: 30, page: currentPage, total_pages: 2,
+    }) });
+  });
+  await page.route('**/api/v1/admin/reviews**', (route) => {
+    const url = new URL(route.request().url());
+    reviewRequests.push(url);
+    const currentPage = Number(url.searchParams.get('page') || '1');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      reviews: [{ id: 'review-1', product_id: product.id, product_name: product.name, user_name: 'A Customer', rating: 4, comment: 'Useful on site', is_verified: true, is_approved: false }],
+      total: 30, page: currentPage, total_pages: 2,
+    }) });
+  });
+
+  await page.goto('/returns');
+  await expect(page.getByText('ORD-20001')).toBeVisible();
+  await expect(page.getByText('A Customer')).toBeVisible();
+  await expect(page.getByText('20W LED Work Light × 1')).toBeVisible();
+  await expect(page.getByText('Showing 1–25 of 30 returns')).toBeVisible();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => returnRequests.some(url => url.searchParams.get('page') === '2')).toBe(true);
+
+  await page.goto('/reviews');
+  await expect(page.getByText(product.name)).toBeVisible();
+  await expect(page.getByText('Showing 1–25 of 30 reviews')).toBeVisible();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => reviewRequests.some(url => url.searchParams.get('page') === '2')).toBe(true);
 });
 
 test('catalog export carries the admin token', async ({ page }) => {
@@ -388,11 +569,13 @@ test('return approval is explicit and does not call refund', async ({ page }) =>
 
 test('completed return records explicit inventory disposition', async ({ page }) => {
   await authenticate(page);
-  await page.route('**/api/v1/admin/returns?status=requested', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ return_requests: [{ id: 'return-1', order_id: 'order-1', type: 'return', status: 'approved', items: [{ product_id: product.id, qty: 1, reason: 'Damaged' }], created_at: '2026-11-14T10:00:00Z' }] }) }));
   let completion: any;
-  await page.route('**/api/v1/admin/returns/return-1', async (route) => {
-    completion = route.request().postDataJSON();
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'updated', status: 'completed' }) });
+  await page.route('**/api/v1/admin/returns**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      completion = route.request().postDataJSON();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'updated', status: 'completed' }) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ return_requests: [{ id: 'return-1', order_id: 'order-1', type: 'return', status: 'approved', items: [{ product_id: product.id, qty: 1, reason: 'Damaged' }], created_at: '2026-11-14T10:00:00Z' }], total: 1, page: 1, total_pages: 1 }) });
   });
   await page.goto('/returns');
   await page.getByTitle('Mark Completed').click();
@@ -401,21 +584,48 @@ test('completed return records explicit inventory disposition', async ({ page })
   expect(completion.restock_items).toEqual([{ product_id: product.id, qty: 1 }]);
 });
 
-test('contact message can be marked resolved', async ({ page }) => {
+test('contact message pagination supports reopening resolved messages', async ({ page }) => {
   await authenticate(page);
+  const requests: URL[] = [];
+  let updatedStatus = '';
+  await page.route('**/api/v1/admin/contact-messages**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === 'PUT') {
+      updatedStatus = request.postDataJSON().status;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Contact message updated', status: updatedStatus }) });
+    }
+    requests.push(url);
+    const status = url.searchParams.get('status') || 'open';
+    const currentPage = Number(url.searchParams.get('page') || '1');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      contact_messages: [{ id: 'message-1', name: 'A Customer', email: 'customer@example.com', subject: 'Product question', message: 'Does this include a cable?', status, created_at: '2026-11-14T10:00:00Z' }],
+      total: 30, page: currentPage, total_pages: 2,
+    }) });
+  });
+
   await page.goto('/messages');
-  await expect(page.getByText('Does this include a cable?')).toBeVisible();
-  await page.getByTitle('Mark Resolved').click();
-  await expect(page.getByText('Message marked as resolved')).toBeVisible();
+  await expect(page.getByText('Showing 1–25 of 30 messages')).toBeVisible();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => requests.some((url) => url.searchParams.get('page') === '2')).toBe(true);
+  await page.getByRole('button', { name: 'resolved', exact: true }).click();
+  await page.getByRole('button', { name: 'Reopen message from A Customer' }).click();
+  await expect.poll(() => updatedStatus).toBe('open');
+  await expect(page.getByText('Message reopened')).toBeVisible();
 });
 
 
 test('pending customer review requires an explicit publish action', async ({ page }) => {
   await authenticate(page);
   let approved = false;
-  await page.route('**/api/v1/admin/reviews/review-1/approve', async (route) => {
-    approved = route.request().postDataJSON().is_approved;
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Review approval updated' }) });
+  await page.route('**/api/v1/admin/reviews**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      approved = route.request().postDataJSON().is_approved;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Review approval updated' }) });
+    }
+    const requestedApproved = new URL(route.request().url()).searchParams.get('approved') === 'true';
+    const reviews = requestedApproved === approved ? [{ id: 'review-1', product_id: product.id, product_name: product.name, user_name: 'A Customer', rating: 4, comment: 'Useful on site', is_verified: true, is_approved: approved }] : [];
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ reviews, total: reviews.length, page: 1, total_pages: 1 }) });
   });
   await page.goto('/reviews');
   await expect(page.getByText('Useful on site')).toBeVisible();
@@ -425,11 +635,63 @@ test('pending customer review requires an explicit publish action', async ({ pag
 });
 
 
-test('operations page shows readiness, anomalies and audit evidence', async ({ page }) => {
+test('revenue period scopes headline totals breakdowns and product sales', async ({ page }) => {
   await authenticate(page);
+  const requests: URL[] = [];
+  await page.route('**/api/v1/admin/analytics/revenue**', (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url);
+    const period = url.searchParams.get('period') || '30d';
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      total_revenue: period === '7d' ? 70000 : 300000,
+      total_paid_orders: period === '7d' ? 2 : 8,
+      total_items_sold: period === '7d' ? 3 : 12,
+      avg_order_value: period === '7d' ? 35000 : 37500,
+      daily_revenue: [{ date: '2026-11-14', revenue: 70000, orders: 2 }],
+      status_breakdown: { delivered: 2 }, payment_breakdown: { paid: 2 },
+      top_products: [{ name: product.name, quantity: 3 }],
+    }) });
+  });
+
+  await page.goto('/revenue');
+  await page.getByRole('button', { name: '7 Days' }).click();
+  await expect.poll(() => requests.some((url) => url.searchParams.get('period') === '7d')).toBe(true);
+  await expect(page.getByText('Revenue · 7 days')).toBeVisible();
+  await expect(page.getByText('₹700')).toBeVisible();
+  await expect(page.getByText('3 sold')).toBeVisible();
+  await expect(page.getByText('Delivered')).toBeVisible();
+  await expect(page.getByText('Paid', { exact: true })).toBeVisible();
+});
+
+test('operations page shows readiness filters and paginated evidence', async ({ page }) => {
+  await authenticate(page);
+  const anomalyRequests: URL[] = [];
+  const auditRequests: URL[] = [];
+  await page.route('**/api/v1/admin/ops/anomalies**', (route) => {
+    const url = new URL(route.request().url());
+    anomalyRequests.push(url);
+    const currentPage = Number(url.searchParams.get('page') || '1');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ anomalies: [{ key: `OPS_REFUND_PENDING_STALE:order-${currentPage}`, event_code: 'OPS_REFUND_PENDING_STALE', severity: 'critical', resource_type: 'order', resource_id: `order-${currentPage}`, summary: 'Refund remains pending beyond the reconciliation window', recommendation: 'Compare the refund with the payment provider before retrying', age_seconds: 7200 }], total: 30, page: currentPage, limit: 25, total_pages: 2 }) });
+  });
+  await page.route('**/api/v1/admin/ops/audit**', (route) => {
+    const url = new URL(route.request().url());
+    auditRequests.push(url);
+    const currentPage = Number(url.searchParams.get('page') || '1');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ audit_events: [{ id: `audit-${currentPage}`, timestamp: '2026-11-16T10:00:00Z', actor_email: 'admin@example.com', request_id: `req-${currentPage}`, action: 'order.refund', resource_type: 'order', resource_id: `order-${currentPage}`, outcome: 'succeeded' }], total: 30, page: currentPage, limit: 25, total_pages: 2 }) });
+  });
+
   await page.goto('/operations');
   await expect(page.getByRole('heading', { name: 'Operations readiness' })).toBeVisible();
   await expect(page.getByText('OPS_REFUND_PENDING_STALE')).toBeVisible();
   await expect(page.getByText('order.refund')).toBeVisible();
-  await expect(page.getByText('req-1')).toBeVisible();
+  const anomaliesSection = page.getByRole('heading', { name: 'Active anomalies' }).locator('xpath=ancestor::section');
+  await anomaliesSection.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => anomalyRequests.some((url) => url.searchParams.get('page') === '2')).toBe(true);
+  const auditSection = page.getByRole('heading', { name: 'Admin audit events' }).locator('xpath=ancestor::section');
+  await auditSection.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => auditRequests.some((url) => url.searchParams.get('page') === '2')).toBe(true);
+  await page.getByLabel('Resource ID').fill('order-2');
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await expect.poll(() => anomalyRequests.some((url) => url.searchParams.get('resource_id') === 'order-2')).toBe(true);
+  await expect.poll(() => auditRequests.some((url) => url.searchParams.get('resource_id') === 'order-2')).toBe(true);
 });

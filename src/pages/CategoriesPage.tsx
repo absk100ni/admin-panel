@@ -1,15 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { ChevronRight, ChevronDown, Plus, Edit2, Trash2, FolderTree, Loader2, Image, X } from 'lucide-react';
 import toast from '../utils/toast';
-import { getCategoryTree, createCategory, updateCategory, deleteCategory, getPresignedUrl } from '../services/api';
+import { getAdminCategoryTree, createCategory, updateCategory, deleteCategory, getPresignedUrl } from '../services/api';
 import type { Category, CategoryFormData } from '../types/category';
 
 // Flatten tree for parent select options
-function flattenTree(categories: Category[], prefix = ''): { id: string; name: string; level: number; label: string }[] {
-  const result: { id: string; name: string; level: number; label: string }[] = [];
+function flattenTree(categories: Category[], prefix = ''): { id: string; name: string; level: number; label: string; is_active: boolean }[] {
+  const result: { id: string; name: string; level: number; label: string; is_active: boolean }[] = [];
   for (const cat of categories) {
     const indent = prefix ? `${prefix} ${cat.name}` : cat.name;
-    result.push({ id: cat.id, name: cat.name, level: cat.level, label: indent });
+    result.push({ id: cat.id, name: cat.name, level: cat.level, label: indent, is_active: cat.is_active });
     if (cat.children?.length) {
       flattenTree(cat.children, indent.startsWith('—') ? `—${indent}` : '—').forEach(c => result.push(c));
     }
@@ -53,7 +53,7 @@ function CategoryNode({ category, onEdit, onDelete, expanded, onToggle }: {
       <div className="flex items-center gap-2 py-2 px-3 rounded-lg hover:bg-gray-50 group transition-colors"
         style={{ paddingLeft: `${(category.level - 1) * 24 + 12}px` }}>
         {hasChildren ? (
-          <button onClick={() => onToggle(category.id)} className="p-0.5 rounded hover:bg-gray-200">
+          <button onClick={() => onToggle(category.id)} aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${category.name}`} className="p-0.5 rounded hover:bg-gray-200">
             {isExpanded ? <ChevronDown className="w-4 h-4 text-gray-500" /> : <ChevronRight className="w-4 h-4 text-gray-500" />}
           </button>
         ) : (
@@ -87,12 +87,14 @@ function CategoryNode({ category, onEdit, onDelete, expanded, onToggle }: {
         </div>
 
         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-          <button onClick={() => onEdit(category)} className="p-1.5 rounded-md hover:bg-blue-50 text-gray-400 hover:text-blue-600">
+          <button onClick={() => onEdit(category)} aria-label={`Edit ${category.name}`} className="p-1.5 rounded-md hover:bg-blue-50 text-gray-400 hover:text-blue-600">
             <Edit2 className="w-3.5 h-3.5" />
           </button>
-          <button onClick={() => onDelete(category)} className="p-1.5 rounded-md hover:bg-red-50 text-gray-400 hover:text-red-600">
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          {category.is_active && (
+            <button onClick={() => onDelete(category)} aria-label={`Hide ${category.name}`} className="p-1.5 rounded-md hover:bg-red-50 text-gray-400 hover:text-red-600">
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -130,13 +132,13 @@ export default function CategoriesPage() {
   const loadTree = async () => {
     setLoading(true);
     try {
-      const res = await getCategoryTree();
+      const res = await getAdminCategoryTree();
       setTree(res.data.categories || []);
       // Auto-expand L1 categories
       const l1Ids = (res.data.categories || []).map((c: Category) => c.id);
       setExpanded(new Set(l1Ids));
     } catch {
-      toast.error('Failed to load categories');
+      toast.error('Categories could not be loaded. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -172,10 +174,10 @@ export default function CategoriesPage() {
   };
 
   const handleDelete = async (cat: Category) => {
-    if (!confirm(`Delete "${cat.name}"? This cannot be undone.`)) return;
+    if (!confirm(`Hide "${cat.name}" from the storefront? Categories with active products or child categories cannot be hidden.`)) return;
     try {
       await deleteCategory(cat.id);
-      toast.success(`"${cat.name}" deleted`);
+      toast.success(`"${cat.name}" hidden from the storefront`);
       loadTree();
     } catch (err: any) {
       toast.error(err.response?.data?.error || err.response?.data?.message || 'Delete failed');
@@ -235,7 +237,7 @@ export default function CategoriesPage() {
   const getParentOptions = () => {
     const flat = flattenTree(tree);
     const excludeIds = editingCategory ? new Set(getDescendantIds(editingCategory)) : new Set<string>();
-    return flat.filter(opt => opt.level < 3 && !excludeIds.has(opt.id));
+    return flat.filter(opt => opt.level < 3 && opt.is_active && !excludeIds.has(opt.id));
   };
 
   const parentOptions = getParentOptions();
@@ -296,8 +298,8 @@ export default function CategoriesPage() {
             <div className="p-6 space-y-4">
               {/* Name */}
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Name *</label>
-                <input
+                <label htmlFor="category-name" className="block text-xs font-medium text-gray-600 mb-1">Name *</label>
+                <input id="category-name"
                   className="w-full border rounded-lg px-3 py-2 text-sm"
                   placeholder="e.g., Electronics"
                   value={form.name}
@@ -310,18 +312,21 @@ export default function CategoriesPage() {
 
               {/* Slug */}
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Slug (auto-generated)</label>
-                <input
-                  className="w-full border rounded-lg px-3 py-2 text-sm bg-gray-50"
+                <label htmlFor="category-slug" className="block text-xs font-medium text-gray-600 mb-1">Slug (auto-generated)</label>
+                <input id="category-slug"
+                  className={`w-full border rounded-lg px-3 py-2 text-sm ${editingCategory ? 'bg-gray-100 text-gray-500' : 'bg-gray-50'}`}
                   value={form.slug}
+                  disabled={Boolean(editingCategory)}
+                  title={editingCategory ? 'Category slugs are permanent because product links depend on them' : undefined}
                   onChange={e => setForm(f => ({ ...f, slug: e.target.value }))}
                 />
+                {editingCategory && <p className="text-[10px] text-gray-400 mt-1">Slug is permanent because product assignments and storefront links depend on it.</p>}
               </div>
 
               {/* Parent Category */}
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Parent Category</label>
-                <select
+                <label htmlFor="category-parent" className="block text-xs font-medium text-gray-600 mb-1">Parent Category</label>
+                <select id="category-parent"
                   className="w-full border rounded-lg px-3 py-2 text-sm"
                   value={form.parent_id || ''}
                   onChange={e => setForm(f => ({ ...f, parent_id: e.target.value || null }))}
@@ -338,8 +343,8 @@ export default function CategoriesPage() {
 
               {/* Sort Order */}
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Sort Order</label>
-                <input
+                <label htmlFor="category-sort-order" className="block text-xs font-medium text-gray-600 mb-1">Sort Order</label>
+                <input id="category-sort-order"
                   className="w-full border rounded-lg px-3 py-2 text-sm"
                   type="number"
                   min="0"
@@ -352,6 +357,7 @@ export default function CategoriesPage() {
               <div className="flex items-center gap-3">
                 <label className="relative inline-flex items-center cursor-pointer">
                   <input
+                    id="category-active"
                     type="checkbox"
                     className="sr-only peer"
                     checked={form.is_active}
@@ -359,7 +365,7 @@ export default function CategoriesPage() {
                   />
                   <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
                 </label>
-                <span className="text-sm text-gray-700">Active</span>
+                <label htmlFor="category-active" className="text-sm text-gray-700">Active</label>
               </div>
 
               {/* Image */}

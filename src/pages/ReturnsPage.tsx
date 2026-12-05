@@ -25,16 +25,23 @@ export default function ReturnsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [approvedBanner, setApprovedBanner] = useState<{ id: string; orderId: string } | null>(null);
   const [completeModal, setCompleteModal] = useState<any | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalReturns, setTotalReturns] = useState(0);
 
   const load = () => {
     setLoading(true);
-    getReturns(filter)
-      .then(r => setReturns(r.data.return_requests || r.data.returns || []))
-      .catch(() => toast.error('Failed to load returns'))
+    getReturns(filter, undefined, page, 25)
+      .then(r => {
+        setReturns(r.data.return_requests || r.data.returns || []);
+        setTotalPages(Math.max(1, r.data.total_pages || 1));
+        setTotalReturns(r.data.total || 0);
+      })
+      .catch(() => toast.error('Returns could not be loaded. Please try again.'))
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, [filter]);
+  useEffect(() => { load(); }, [filter, page]);
 
   const handleAction = async (id: string, status: 'approved' | 'rejected' | 'completed', note?: string, restockItems?: any[]) => {
     setSubmitting(true);
@@ -69,7 +76,7 @@ export default function ReturnsPage() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Returns</h1>
-        <button onClick={load} className="flex items-center gap-2 px-3 py-2 bg-white border rounded-lg text-sm hover:bg-gray-50">
+        <button onClick={load} aria-label="Refresh returns" className="flex items-center gap-2 px-3 py-2 bg-white border rounded-lg text-sm hover:bg-gray-50">
           <RefreshCw className="w-4 h-4" /> Refresh
         </button>
       </div>
@@ -91,7 +98,7 @@ export default function ReturnsPage() {
 
       <div className="flex gap-1 mb-6 flex-wrap">
         {statusTabs.map(s => (
-          <button key={s} onClick={() => setFilter(s)}
+          <button key={s} onClick={() => { setFilter(s); setPage(1); }} aria-pressed={filter === s}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize ${filter === s ? 'bg-primary-600 text-white' : 'bg-white border text-gray-600 hover:bg-gray-50'}`}>
             {s}
           </button>
@@ -128,7 +135,7 @@ export default function ReturnsPage() {
                 <td className="table-cell font-mono text-xs">#{r.id?.slice(0, 8)}</td>
                 <td className="table-cell">
                   <Link to={`/orders/${r.order_id}`} className="text-primary-600 hover:underline font-mono text-xs">
-                    #{r.order_id?.slice(0, 8)}
+                    {r.order_number || `#${r.order_id?.slice(0, 8)}`}
                   </Link>
                 </td>
                 <td className="table-cell text-sm">{r.customer_name || r.customer?.name || 'N/A'}</td>
@@ -182,6 +189,17 @@ export default function ReturnsPage() {
           </tbody>
         </table>
       </div>
+
+      {totalReturns > 0 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600">
+          <span>Showing {(page - 1) * 25 + 1}–{Math.min(page * 25, totalReturns)} of {totalReturns} returns</span>
+          <div className="flex items-center gap-2">
+            <button onClick={() => setPage(current => Math.max(1, current - 1))} disabled={page <= 1} className="rounded-lg border bg-white px-3 py-1.5 disabled:opacity-40">Previous</button>
+            <span>Page {page} of {totalPages}</span>
+            <button onClick={() => setPage(current => Math.min(totalPages, current + 1))} disabled={page >= totalPages} className="rounded-lg border bg-white px-3 py-1.5 disabled:opacity-40">Next</button>
+          </div>
+        </div>
+      )}
 
       {completeModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
