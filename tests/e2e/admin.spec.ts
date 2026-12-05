@@ -83,6 +83,72 @@ test('admin rate limits use a friendly retry message', async ({ page }) => {
   await expect(page.getByText('Rate limit exceeded')).toHaveCount(0);
 });
 
+test('coupon admin supports create edit status and removal', async ({ page }) => {
+  await authenticate(page);
+  let coupons: any[] = [{
+    id: 'expired-1', code: 'OLD10', type: 'percentage', value: 10, min_order: 0, max_discount: 10000,
+    usage_count: 0, usage_limit: 10, is_active: false, expires_at: '2025-12-31T18:29:59Z',
+  }];
+  await page.route('**/api/v1/admin/coupons**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    const id = url.pathname.split('/').pop();
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (method === 'GET') return json({ coupons, total: coupons.length });
+    if (method === 'POST') {
+      const payload = request.postDataJSON();
+      const created = { ...payload, id: 'coupon-new', usage_count: 0, expires_at: `${payload.expires_at}T18:29:59Z` };
+      coupons = [created, ...coupons];
+      return json(created, 201);
+    }
+    if (method === 'PUT') {
+      const payload = request.postDataJSON();
+      coupons = coupons.map((coupon) => coupon.id === id ? { ...coupon, ...payload, expires_at: payload.expires_at ? `${payload.expires_at}T18:29:59Z` : coupon.expires_at } : coupon);
+      return json({ message: 'Coupon updated' });
+    }
+    if (method === 'DELETE') {
+      coupons = coupons.filter((coupon) => coupon.id !== id);
+      return json({ message: 'Coupon deleted' });
+    }
+    return json({ error: 'Unhandled coupon test request' }, 404);
+  });
+
+  await page.goto('/coupons');
+  await expect(page.getByText('Expired')).toBeVisible();
+  await page.getByRole('button', { name: 'Update expiry for OLD10' }).click();
+  await expect(page.getByText('Update the expiry date before activating this coupon.')).toBeVisible();
+  await page.getByLabel('Expiry Date').fill('2031-06-30');
+  await page.getByLabel('Active').check();
+  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Deactivate OLD10' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Create Coupon' }).click();
+  await page.getByLabel('Code *').fill('NEW15');
+  await page.getByLabel(/Value/).fill('15');
+  await page.getByLabel('Minimum Order (₹)').fill('500');
+  await page.getByLabel('Max Discount (₹)').fill('200');
+  await page.getByLabel(/Usage Limit/).fill('25');
+  await page.getByLabel('Expiry Date').fill('2031-12-31');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByText('NEW15')).toBeVisible();
+  await expect(page.getByText('15%', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Deactivate NEW15' }).click();
+  await expect(page.getByRole('button', { name: 'Activate NEW15' })).toBeVisible();
+  await page.getByRole('button', { name: 'Activate NEW15' }).click();
+  await expect(page.getByRole('button', { name: 'Deactivate NEW15' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit NEW15' }).click();
+  await page.getByLabel(/Value/).fill('20');
+  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(page.getByText('20%', { exact: true })).toBeVisible();
+
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Remove NEW15' }).click();
+  await expect(page.getByText('NEW15')).toHaveCount(0);
+});
+
 test('customers table shows email together with phone', async ({ page }) => {
   await authenticate(page);
   await page.goto('/users');

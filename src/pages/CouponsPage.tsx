@@ -21,6 +21,9 @@ const emptyForm = {
   min_order: '', max_discount: '', usage_limit: '', expires_at: '', is_active: true,
 };
 
+const couponExpired = (coupon: Coupon) =>
+  Boolean(coupon.expires_at && new Date(coupon.expires_at).getTime() < Date.now());
+
 export default function CouponsPage() {
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [search, setSearch] = useState('');
@@ -34,7 +37,7 @@ export default function CouponsPage() {
     setLoading(true);
     getCoupons()
       .then((r) => setCoupons(r.data.coupons || r.data || []))
-      .catch(() => toast.error('Failed to load coupons'))
+      .catch(() => toast.error('Coupons could not be loaded. Please try again.'))
       .finally(() => setLoading(false));
   };
 
@@ -88,7 +91,7 @@ export default function CouponsPage() {
 
     if (form.usage_limit) {
       const limit = parseInt(form.usage_limit);
-      if (isNaN(limit) || limit < 0) return 'Usage limit must be 0 or positive';
+      if (isNaN(limit) || limit < 1) return 'Usage limit must be at least 1';
     }
 
     return null;
@@ -106,7 +109,7 @@ export default function CouponsPage() {
       type: form.type,
       value: form.type === 'fixed' ? Math.round(parseFloat(form.value) * 100) : parseInt(form.value),
       min_order: form.min_order ? Math.round(parseFloat(form.min_order) * 100) : 0,
-      max_discount: form.max_discount ? Math.round(parseFloat(form.max_discount) * 100) : 0,
+      max_discount: form.type === 'percentage' && form.max_discount ? Math.round(parseFloat(form.max_discount) * 100) : 0,
       usage_limit: form.usage_limit ? parseInt(form.usage_limit) : 0,
       // Date picker gives YYYY-MM-DD; the backend treats it as valid through the
       // end of that day (IST). Omit the key entirely when blank so an edit keeps
@@ -132,23 +135,28 @@ export default function CouponsPage() {
   };
 
   const handleToggle = async (c: Coupon) => {
+    if (!c.is_active && couponExpired(c)) {
+      toast.error('Update the expiry date before activating this coupon.');
+      openEdit(c);
+      return;
+    }
     try {
       await updateCoupon(c.id, { is_active: !c.is_active });
       toast.success(c.is_active ? 'Coupon deactivated' : 'Coupon activated');
       load();
-    } catch {
-      toast.error('Failed to update');
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Coupon status could not be updated');
     }
   };
 
   const handleDelete = async (c: Coupon) => {
-    if (!confirm(`Delete coupon "${c.code}"?`)) return;
+    if (!confirm(`Remove coupon "${c.code}" from the admin list? Existing order history will be preserved.`)) return;
     try {
       await deleteCoupon(c.id);
-      toast.success('Coupon deleted');
+      toast.success('Coupon removed');
       load();
-    } catch {
-      toast.error('Failed to delete');
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Coupon could not be removed');
     }
   };
 
@@ -168,7 +176,7 @@ export default function CouponsPage() {
             className="flex items-center gap-1.5 px-3 py-2 bg-primary-600 text-white rounded-lg text-sm hover:bg-primary-700">
             <Plus className="w-4 h-4" /> Create Coupon
           </button>
-          <button onClick={load}
+          <button onClick={load} aria-label="Refresh coupons"
             className="flex items-center gap-1.5 px-3 py-2 bg-white border rounded-lg text-sm hover:bg-gray-50">
             <RefreshCw className="w-4 h-4" />
           </button>
@@ -216,22 +224,29 @@ export default function CouponsPage() {
                   {c.usage_count || 0}{c.usage_limit ? `/${c.usage_limit}` : ''}
                 </td>
                 <td className="table-cell">
-                  <button onClick={() => handleToggle(c)}>
-                    {c.is_active
-                      ? <ToggleRight className="w-6 h-6 text-green-500" />
-                      : <ToggleLeft className="w-6 h-6 text-gray-400" />
-                    }
-                  </button>
+                  <div className="flex flex-col items-start gap-1">
+                    <button
+                      onClick={() => handleToggle(c)}
+                      aria-label={couponExpired(c) && !c.is_active ? `Update expiry for ${c.code}` : `${c.is_active ? 'Deactivate' : 'Activate'} ${c.code}`}
+                      title={couponExpired(c) && !c.is_active ? 'Edit the expiry date before activation' : undefined}
+                    >
+                      {c.is_active
+                        ? <ToggleRight className="w-6 h-6 text-green-500" />
+                        : <ToggleLeft className="w-6 h-6 text-gray-400" />
+                      }
+                    </button>
+                    {couponExpired(c) && <span className="text-[10px] font-semibold text-red-600">Expired</span>}
+                  </div>
                 </td>
                 <td className="table-cell text-xs">
                   {c.expires_at ? new Date(c.expires_at).toLocaleDateString('en-IN') : 'Never'}
                 </td>
                 <td className="table-cell">
                   <div className="flex items-center gap-1">
-                    <button onClick={() => openEdit(c)} className="p-1 text-gray-400 hover:text-primary-600">
+                    <button onClick={() => openEdit(c)} aria-label={`Edit ${c.code}`} className="p-1 text-gray-400 hover:text-primary-600">
                       <Edit2 className="w-4 h-4" />
                     </button>
-                    <button onClick={() => handleDelete(c)} className="p-1 text-gray-400 hover:text-red-600">
+                    <button onClick={() => handleDelete(c)} aria-label={`Remove ${c.code}`} className="p-1 text-gray-400 hover:text-red-600">
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
@@ -259,24 +274,27 @@ export default function CouponsPage() {
             </div>
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Code *</label>
-                <input className="w-full border rounded-lg px-3 py-2 text-sm uppercase" placeholder="SAVE20"
+                <label htmlFor="coupon-code" className="block text-xs font-medium text-gray-600 mb-1">Code *</label>
+                <input id="coupon-code" className="w-full border rounded-lg px-3 py-2 text-sm uppercase" placeholder="SAVE20"
                   value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">Type</label>
-                  <select className="w-full border rounded-lg px-3 py-2 text-sm"
-                    value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as any })}>
+                  <label htmlFor="coupon-type" className="block text-xs font-medium text-gray-600 mb-1">Type</label>
+                  <select id="coupon-type" className="w-full border rounded-lg px-3 py-2 text-sm"
+                    value={form.type} onChange={(e) => {
+                      const type = e.target.value as 'percentage' | 'fixed';
+                      setForm({ ...form, type, max_discount: type === 'fixed' ? '' : form.max_discount });
+                    }}>
                     <option value="percentage">Percentage</option>
                     <option value="fixed">Fixed (₹)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label htmlFor="coupon-value" className="block text-xs font-medium text-gray-600 mb-1">
                     Value * {form.type === 'percentage' ? '(1–100%)' : '(₹)'}
                   </label>
-                  <input className="w-full border rounded-lg px-3 py-2 text-sm" type="number" placeholder="20"
+                  <input id="coupon-value" className="w-full border rounded-lg px-3 py-2 text-sm" type="number" placeholder="20"
                     min={form.type === 'percentage' ? '1' : '0.01'}
                     max={form.type === 'percentage' ? '100' : undefined}
                     value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
@@ -284,28 +302,28 @@ export default function CouponsPage() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">Min Order (₹)</label>
-                  <input className="w-full border rounded-lg px-3 py-2 text-sm" type="number" placeholder="499" min="0"
+                  <label htmlFor="coupon-min-order" className="block text-xs font-medium text-gray-600 mb-1">Minimum Order (₹)</label>
+                  <input id="coupon-min-order" className="w-full border rounded-lg px-3 py-2 text-sm" type="number" placeholder="499" min="0"
                     value={form.min_order} onChange={(e) => setForm({ ...form, min_order: e.target.value })} />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">Max Discount (₹)</label>
-                  <input className="w-full border rounded-lg px-3 py-2 text-sm" type="number" placeholder="200" min="0"
+                  <label htmlFor="coupon-max-discount" className="block text-xs font-medium text-gray-600 mb-1">Max Discount (₹)</label>
+                  <input id="coupon-max-discount" className="w-full border rounded-lg px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-400" type="number" placeholder={form.type === 'percentage' ? '200' : 'Not used'} min="0" disabled={form.type === 'fixed'}
                     value={form.max_discount} onChange={(e) => setForm({ ...form, max_discount: e.target.value })} />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Usage Limit</label>
-                <input className="w-full border rounded-lg px-3 py-2 text-sm" type="number" placeholder="100" min="0"
+                <label htmlFor="coupon-usage-limit" className="block text-xs font-medium text-gray-600 mb-1">Usage Limit <span className="font-normal text-gray-400">(blank = 1000)</span></label>
+                <input id="coupon-usage-limit" className="w-full border rounded-lg px-3 py-2 text-sm" type="number" placeholder="100" min="1"
                   value={form.usage_limit} onChange={(e) => setForm({ ...form, usage_limit: e.target.value })} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Expiry Date</label>
-                <input className="w-full border rounded-lg px-3 py-2 text-sm" type="date"
+                <label htmlFor="coupon-expiry" className="block text-xs font-medium text-gray-600 mb-1">Expiry Date</label>
+                <input id="coupon-expiry" className="w-full border rounded-lg px-3 py-2 text-sm" type="date"
                   value={form.expires_at} onChange={(e) => setForm({ ...form, expires_at: e.target.value })} />
               </div>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={form.is_active}
+              <label htmlFor="coupon-active" className="flex items-center gap-2 text-sm">
+                <input id="coupon-active" type="checkbox" checked={form.is_active}
                   onChange={(e) => setForm({ ...form, is_active: e.target.checked })} className="rounded" />
                 Active
               </label>
