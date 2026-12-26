@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { DollarSign, Users, ShoppingBag, Package, TrendingUp, TrendingDown, ArrowUpRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { DollarSign, Users, ShoppingBag, Package, ArrowUpRight } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell } from 'recharts';
 import { getDashboardStats, getRevenueData, getOrders } from '../services/api';
 
@@ -75,8 +76,9 @@ export default function DashboardPage() {
   const statusBadge = (s: string) => {
     const map: Record<string, string> = {
       placed: 'badge-yellow', confirmed: 'badge-blue', processing: 'badge-purple',
-      shipped: 'badge-blue', delivered: 'badge-green', cancelled: 'badge-red',
-      pending_payment: 'badge-yellow', expired: 'badge-red',
+      shipped: 'badge-blue', out_for_delivery: 'badge-blue', delivered: 'badge-green', cancelled: 'badge-red',
+      delivery_failed: 'badge-red', rto_in_transit: 'badge-yellow', rto_delivered: 'badge-red',
+      abandoned: 'badge-gray', returned: 'badge-gray', pending_payment: 'badge-yellow', expired: 'badge-red',
     };
     return map[s] || 'badge-gray';
   };
@@ -185,16 +187,16 @@ export default function DashboardPage() {
         <div className="bg-white rounded-xl border border-gray-100 p-6 shadow-sm">
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-semibold text-gray-900">Recent Orders</h3>
-            <a href="/orders" className="text-sm text-primary-600 flex items-center gap-1 hover:underline">
+            <Link to="/orders" className="text-sm text-primary-600 flex items-center gap-1 hover:underline">
               View all <ArrowUpRight className="w-3 h-3" />
-            </a>
+            </Link>
           </div>
           <div className="space-y-3">
             {recentOrders.length === 0 && <p className="text-sm text-gray-400">{loading ? 'Loading...' : 'No orders yet'}</p>}
             {recentOrders.map((order: any) => (
               <div key={order.id} className="flex items-center justify-between py-2 border-b border-gray-50 last:border-0">
                 <div>
-                  <p className="text-sm font-medium text-gray-900">#{order.id?.slice(0, 8)}</p>
+                  <p className="text-sm font-medium text-gray-900">{order.order_number || `#${order.id?.slice(0, 8)}`}</p>
                   <p className="text-xs text-gray-500">{order.items?.[0]?.name || order.shipping_address?.name || 'N/A'}</p>
                 </div>
                 <div className="text-right">
