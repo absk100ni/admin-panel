@@ -620,7 +620,7 @@ export default function OrderDetailPage() {
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-2xl">
             <h3 className="font-bold text-lg mb-2">Record COD Reimbursement</h3>
-            <p className="text-sm text-gray-600 mb-4">Record this only after the customer has received the reimbursement. A GST credit note will be created against the original invoice.</p>
+            <p className="text-sm text-gray-600 mb-4">Record this only after the customer has received the reimbursement. A credit note will be created against the original invoice.</p>
             <label className="block text-xs font-medium text-gray-600 mb-1">Amount (₹)</label>
             <input type="number" min="0.01" max={(codRefundable / 100).toFixed(2)} step="0.01" value={codRefundAmount} onChange={event => setCODRefundAmount(event.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm mb-3" />
             <label className="block text-xs font-medium text-gray-600 mb-1">Bank/UPI reimbursement reference</label>

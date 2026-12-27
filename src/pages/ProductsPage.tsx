@@ -26,6 +26,7 @@ export default function ProductsPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalProducts, setTotalProducts] = useState(0);
+  const [gstRegistered, setGSTRegistered] = useState(false);
   const requestSeq = useRef(0);
   const searchReady = useRef(false);
   // Product options (variants). Rows are edited in rupees and converted to paise
@@ -45,6 +46,7 @@ export default function ProductsPage() {
         setProducts(r.data.products || []);
         setTotalProducts(r.data.total || 0);
         setTotalPages(Math.max(1, r.data.total_pages || 1));
+        setGSTRegistered(r.data.gst_registered === true);
       })
       .catch((err: any) => {
         if (seq !== requestSeq.current) return;
@@ -207,9 +209,11 @@ export default function ProductsPage() {
       const value = parseInt(raw, 10);
       if (isNaN(value) || value <= 0) return `${label} must be greater than 0 cm`;
     }
-    const gstPercent = parseInt(form.gst_percent, 10);
-    if (!Number.isInteger(gstPercent) || gstPercent <= 0 || gstPercent > 100) return 'GST percentage must be a whole number between 1 and 100';
-    if (!/^\d{4,8}$/.test(form.hsn_code)) return 'HSN code must contain 4 to 8 digits';
+    if (gstRegistered) {
+      const gstPercent = parseInt(form.gst_percent, 10);
+      if (!Number.isInteger(gstPercent) || gstPercent <= 0 || gstPercent > 100) return 'GST percentage must be a whole number between 1 and 100';
+      if (!/^\d{4,8}$/.test(form.hsn_code)) return 'HSN code must contain 4 to 8 digits';
+    }
     if (form.advance_percent) {
       const adv = parseInt(form.advance_percent);
       if (isNaN(adv) || adv < 0 || adv > 100) return 'Advance % must be 0–100';
@@ -256,8 +260,8 @@ export default function ProductsPage() {
     length_cm: parseInt(form.length_cm, 10),
     width_cm: parseInt(form.width_cm, 10),
     height_cm: parseInt(form.height_cm, 10),
-    gst_percent: parseInt(form.gst_percent, 10),
-    hsn_code: form.hsn_code,
+    gst_percent: gstRegistered ? parseInt(form.gst_percent, 10) : 0,
+    hsn_code: gstRegistered ? form.hsn_code : '',
     sku: form.sku,
     tags: form.tags ? form.tags.split(',').map(t => t.trim()) : [],
     thumbnail,
@@ -381,7 +385,7 @@ export default function ProductsPage() {
       </div>
 
       <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 mb-4 text-xs text-blue-700">
-        <strong>CSV Format:</strong> name, price_paise, category, description, sku, stock, weight, length_cm, width_cm, height_cm, gst_percent, hsn_code, tags (pipe-separated), thumbnail, images (pipe-separated), compare_at_price_paise. Prices must be integer paise (₹499.00 = 49900).
+        <strong>CSV Format:</strong> name, price_paise, category, description, sku, stock, weight, length_cm, width_cm, height_cm{gstRegistered ? ', gst_percent, hsn_code' : ''}, tags (pipe-separated), thumbnail, images (pipe-separated), compare_at_price_paise. Prices must be integer paise (₹499.00 = 49900).
       </div>
 
       {showForm && (
@@ -448,16 +452,18 @@ export default function ProductsPage() {
                   <input className="w-full border rounded-lg px-3 py-2 text-sm" type="number" min="1" value={form.height_cm} onChange={e => setForm({...form, height_cm: e.target.value})} />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">GST rate (%) *</label>
-                  <input className="w-full border rounded-lg px-3 py-2 text-sm" type="number" min="1" max="100" step="1" value={form.gst_percent} onChange={e => setForm({...form, gst_percent: e.target.value})} />
+              {gstRegistered && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">GST rate (%) *</label>
+                    <input className="w-full border rounded-lg px-3 py-2 text-sm" type="number" min="1" max="100" step="1" value={form.gst_percent} onChange={e => setForm({...form, gst_percent: e.target.value})} />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">HSN code *</label>
+                    <input className="w-full border rounded-lg px-3 py-2 text-sm font-mono" inputMode="numeric" maxLength={8} value={form.hsn_code} onChange={e => setForm({...form, hsn_code: e.target.value.replace(/\D/g, '').slice(0, 8)})} />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">HSN code *</label>
-                  <input className="w-full border rounded-lg px-3 py-2 text-sm font-mono" inputMode="numeric" maxLength={8} value={form.hsn_code} onChange={e => setForm({...form, hsn_code: e.target.value.replace(/\D/g, '').slice(0, 8)})} />
-                </div>
-              </div>
+              )}
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Tags (comma separated)</label>
                 <input className="w-full border rounded-lg px-3 py-2 text-sm" placeholder="electronics, bestseller" value={form.tags} onChange={e => setForm({...form, tags: e.target.value})} />

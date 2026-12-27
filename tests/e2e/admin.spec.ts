@@ -19,7 +19,7 @@ async function mockAdminApi(page: Page) {
     if (path === '/admin/auth/login' && method === 'POST') return json({ token: 'admin-token', admin: { email: 'admin@example.com', name: 'Store Admin' } });
     if (path === '/admin/stats') return json({ total_users: 3, total_orders: 2, total_products: 1, total_revenue: 129900 });
     if (path === '/admin/analytics/revenue') return json({ total_revenue: 129900, total_paid_orders: 1, total_items_sold: 2, avg_order_value: 129900, daily_revenue: [{ date: '2026-11-14', revenue: 129900, orders: 1 }], status_breakdown: { confirmed: 1 }, payment_breakdown: { paid: 1 }, top_products: [{ name: product.name, quantity: 2 }] });
-    if (path === '/admin/products' && method === 'GET') return json({ products: [product], total: 1, page: 1, total_pages: 1 });
+    if (path === '/admin/products' && method === 'GET') return json({ products: [product], total: 1, page: 1, total_pages: 1, gst_registered: false });
     if (path === '/admin/inventory' && method === 'GET') return json({ products: [product], total: 1, page: 1, total_pages: 1, summary: { active_products: 1, total_units: 0, low_stock: 0, out_of_stock: 1 }, low_stock_products: [] });
     if (path === '/admin/products/product-1' && method === 'PUT') return json({ message: 'Product updated' });
     if (path === '/admin/products/export-csv' && method === 'GET') return route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'Content-Disposition': 'attachment; filename=products.csv' }, body: 'name,stock\n20W LED Work Light,0\n' });
@@ -283,17 +283,33 @@ test('inventory uses global summary server search and pagination', async ({ page
   await expect.poll(() => requests.some((url) => url.searchParams.get('page') === '2')).toBe(true);
 });
 
-test('editing zero-stock product preserves zero', async ({ page }) => {
+test('editing zero-stock non-GST product preserves zero and clears tax fields', async ({ page }) => {
   await authenticate(page);
-  let submittedStock: number | undefined;
+  let submittedPayload: any;
   await page.route('**/api/v1/admin/products/product-1', async (route) => {
-    submittedStock = route.request().postDataJSON().stock;
+    submittedPayload = route.request().postDataJSON();
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Product updated' }) });
   });
   await page.goto('/products');
   await page.getByTitle('Edit product').click();
+  await expect(page.getByText('GST rate (%) *')).toHaveCount(0);
+  await expect(page.getByText('HSN code *')).toHaveCount(0);
   await page.getByRole('button', { name: 'Update Product' }).click();
-  await expect.poll(() => submittedStock).toBe(0);
+  await expect.poll(() => submittedPayload?.stock).toBe(0);
+  expect(submittedPayload.gst_percent).toBe(0);
+  expect(submittedPayload.hsn_code).toBe('');
+});
+
+test('registered product mode shows GST and HSN controls', async ({ page }) => {
+  await authenticate(page);
+  await page.route('**/api/v1/admin/products**', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ products: [product], total: 1, page: 1, total_pages: 1, gst_registered: true }) });
+  });
+  await page.goto('/products');
+  await page.getByTitle('Edit product').click();
+  await expect(page.getByText('GST rate (%) *')).toBeVisible();
+  await expect(page.getByText('HSN code *')).toBeVisible();
 });
 
 test('product admin searches paginates and restores inactive products', async ({ page }) => {
